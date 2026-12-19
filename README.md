@@ -6,9 +6,10 @@ masks, mesh-map baking, procedural generators, smart materials and texture expor
 Open Painter is free software under the [GNU General Public License, version 3 or later](LICENSE).
 It runs inside Blender 5.2 and later, on macOS, Windows and Linux.
 
-**Create textures with an AI assistant.** [Pair an MCP client](https://mcp.openpainter.dev/)
-with the [local Material Workshop](docs/mcp.md). Blender previews the result, saves PBR maps
-and can add editable layers directly to your texture set.
+**Texture models with an AI assistant.** [Pair an MCP client](https://mcp.openpainter.dev/)
+with Blender and it can name the parts of your mesh, bake, build and paint the layers, check
+its work in renders and export the maps. You choose what it may do, and the textures are
+made in your Blender. See the [assistant guide](docs/mcp.md).
 
 ![Open Painter in Blender](docs/native-painter.png)
 

@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.17.0 — Texture whole models over MCP
 
 - **Texture a whole model over MCP.** A paired assistant can now create texture sets, name
   the parts of a mesh, bake, edit every kind of layer, mask, filter and decal, paint strokes
