@@ -51,6 +51,10 @@ class OP_ExportSettings(bpy.types.PropertyGroup):
         description="Take preset, format and bit depth from the project's Target renderer")
     prefix: bpy.props.StringProperty(name="Prefix")
     suffix: bpy.props.StringProperty(name="Suffix")
+    relief_ao: bpy.props.FloatProperty(
+        name="Height Occlusion", subtype="FACTOR", default=0.0, min=0.0, max=1.0,
+        description="Darken exported AO inside the final height relief, preserving baked AO and UV seams",
+    )
     padding_mode: bpy.props.EnumProperty(name="UV Padding", default="AUTOMATIC", update=padding_changed,
         items=[("AUTOMATIC", "Automatic", "A gutter sized for the export resolution: 4 px at 512 up to 64 px at 8K"),
                ("CUSTOM", "Custom", "A gutter of the given width in output pixels"),

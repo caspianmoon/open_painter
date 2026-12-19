@@ -1,0 +1,150 @@
+"""Opt-in live test. Pair an isolated Blender process with the official relay."""
+
+import asyncio
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+ENDPOINT = "https://mcp.openpainter.dev/mcp"
+
+
+async def client():
+    import httpx
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    key = sys.stdin.readline().strip()
+    async with httpx.AsyncClient(timeout=60, headers={"Authorization": "Bearer " + key}) as http:
+        async with streamable_http_client(ENDPOINT, http_client=http) as (r, w, _):
+            async with ClientSession(r, w) as session:
+                await session.initialize()
+
+                async def call(name, **args):
+                    result = await session.call_tool(name, args)
+                    assert not result.isError, (name, str(result)[:220])
+                    assert all(block.type == "text" for block in result.content)
+                    return result.structuredContent
+
+                status = await call("connection_status")
+                assert status.get("can_apply"), status
+                catalog = await call("list_materials")
+                assert len(catalog["materials"]) == 35
+                recipe = catalog["presets"]["kintsugi"]
+                recipe.update(resolution=512)
+                condition = await call("simulate_aging", recipe=recipe)
+                assert "outcomes" in condition
+                swatch = await call("preview_texture", recipe=recipe)
+                assert swatch["size"] == 256
+                saved = await call("create_texture", recipe=recipe, apply_to_set=True)
+                assert saved["status"] == "Applied in Blender" and saved["layers"] > 4
+                assert "bundle" not in saved
+                print("REMOTE_CLIENT_PASS", saved["size"], saved["layers"], flush=True)
+
+
+def inside():
+    import bpy
+
+    import open_painter
+    from open_painter.core import texture_set_manager as sets
+    from open_painter.studio import bridge, workshop
+
+    open_painter.register()
+    scene = bpy.context.scene
+    ts = sets.create(scene, "MCP fixture", 512)
+    sets.assign(scene, ts, bpy.context.object)
+    workshop.OUTPUT = ROOT / ".blender-test" / "mcp" / "connected"
+    process = None
+    try:
+        bridge.connect(bpy.context, True)
+        key = bridge.authorized
+        bridge.authorized = None
+        job = {
+            "id": "a" * 32,
+            "tool": "create_texture",
+            "args": {"recipe": {"material": "COPPER"}, "apply_to_set": True},
+        }
+        assert "error" in bridge.dispatch(job) and not ts.layers
+        bridge.authorized = (scene.session_uid, "other-set")
+        job["id"] = "b" * 32
+        assert "error" in bridge.dispatch(job) and not ts.layers
+        bridge.authorized = key
+        assert "error" in bridge.dispatch(job) and not ts.layers
+        deadline = time.monotonic() + 30
+        while not bridge.label.startswith("Connected"):
+            assert time.monotonic() < deadline, bridge.label
+            assert bridge.tick() is not None, bridge.label
+            time.sleep(0.08)
+        print("BLENDER_PAIRED", flush=True)
+        process = subprocess.Popen(
+            [os.environ["OP_TEST_CLIENT"], str(Path(__file__).absolute()), "--client"],
+            stdin=subprocess.PIPE,
+            text=True,
+        )
+        process.stdin.write(bridge.token + "\n")
+        process.stdin.close()
+        deadline = time.monotonic() + 100
+        while process.poll() is None:
+            assert time.monotonic() < deadline, bridge.label
+            assert bridge.tick() is not None, bridge.label
+            time.sleep(0.07)
+        assert process.returncode == 0, workshop.status
+        assert ts.layers[0].type == "FOLDER" and len(ts.layers) > 5
+        assert (workshop.latest / "height.png").read_bytes()[24] == 16
+        with ZipFile(workshop.latest / "surface.openpaintmaterial") as z:
+            assert z.testzip() is None
+        bridge.disconnect()
+        assert bridge.authorized is None and bridge.connection is None
+        assert not bridge.token and not bpy.app.timers.is_registered(bridge.tick)
+        print("LOCAL_ADDON_PASS", workshop.latest, flush=True)
+    finally:
+        if process and process.poll() is None:
+            process.kill()
+            process.wait()
+        open_painter.unregister()
+
+
+def launch():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from blender_test_profile import isolated_environment
+
+    with tempfile.TemporaryDirectory(prefix="op-pair-") as p:
+        env = isolated_environment(p)
+        env["OP_TEST_CLIENT"] = sys.executable
+        command = [
+            sys.executable,
+            str(ROOT / "scripts/run_guarded.py"),
+            "--cap-gb",
+            "3",
+            "--start-gb",
+            "2",
+            "--",
+            os.getenv("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender"),
+            "--background",
+            "--factory-startup",
+            "--online-mode",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(Path(__file__).absolute()),
+        ]
+        subprocess.run(command, env=env, cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    if "bpy" in sys.modules:
+        with tempfile.TemporaryDirectory() as temp:
+            package = os.getenv("OP_MCP_TEST_ZIP")
+            if package:
+                with ZipFile(package) as z:
+                    z.extractall(Path(temp) / "open_painter")
+            sys.path.insert(0, temp if package else str(ROOT / "src"))
+            inside()
+    elif "--client" in sys.argv:
+        asyncio.run(client())
+    else:
+        launch()

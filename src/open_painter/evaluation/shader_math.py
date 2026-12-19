@@ -165,13 +165,13 @@ def _set_sat(b, color, saturation):
 def normal_unit(b, vector):
     """Normalize a tangent normal, with the CPU's neutral +Z fallback."""
     length = b.vec("LENGTH", vector)
-    normalized = b.vec("SCALE", vector, b.math("DIVIDE", 1.0, b.math("MAXIMUM", length, 1e-8)))
-    return b.mix((0.0, 0.0, 1.0), normalized, b.math("GREATER_THAN", length, 1e-8))
+    normalized = b.vec("SCALE", vector, b.math("DIVIDE", 1.0, b.math("MAXIMUM", length, 1e-6)))
+    return b.mix((0.0, 0.0, 1.0), normalized, b.math("GREATER_THAN", length, 1e-6))
 
 
 def normal_combine(b, base, detail, mode="RNM"):
-    n1 = b.vec("SUBTRACT", b.vec("SCALE", base, 2.0), (1.0, 1.0, 1.0))
-    n2 = b.vec("SUBTRACT", b.vec("SCALE", detail, 2.0), (1.0, 1.0, 1.0))
+    n1 = normal_unit(b, b.vec("SUBTRACT", b.vec("SCALE", base, 2.0), (1.0, 1.0, 1.0)))
+    n2 = normal_unit(b, b.vec("SUBTRACT", b.vec("SCALE", detail, 2.0), (1.0, 1.0, 1.0)))
     if mode in {"NORMAL_REPLACE", "REPLACE"}:
         vector = n2
     elif mode in {"NORMAL_COMBINE", "WHITEOUT"}:

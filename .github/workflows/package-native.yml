@@ -1,0 +1,59 @@
+name: Native release packages
+# Build a reviewed revision on each native host. Publication remains a separate step.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            library: build/native/Release/openpainter.dll
+          - os: ubuntu-22.04
+            platform: linux-x64
+            library: build/native/libopenpainter.so
+          - os: macos-15-intel
+            platform: macos-x64
+            library: build/native/libopenpainter.dylib
+          - os: macos-15
+            platform: macos-arm64
+            library: build/native/libopenpainter.dylib
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      TARGET: ${{ matrix.platform }}
+    steps:
+      # Git for Windows checks text out with CRLF line endings. The package must carry the repository's
+      # bytes, like the other platforms' packages (smart materials are JSON text).
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      # Use the host's CPython headers to build Blender's limited API binding.
+      - name: Build, test and package
+        shell: bash
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("blender_manifest.toml", "rb"))["version"])')
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag and Blender manifest disagree"
+            exit 1
+          fi
+          python scripts/build_native.py --build-dir build/native --test-timeout 300 --package "dist/open_painter-$version-$TARGET.zip"
+      - name: Native bridge tests against the built library
+        run: python -m unittest discover -s tests/unit -p test_native_bridge.py -v
+        env:
+          OP_TEST_NATIVE_LIBRARY: ${{ matrix.library }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open_painter-${{ matrix.platform }}
+          path: dist/*.zip
+          compression-level: 0
+          if-no-files-found: error

@@ -64,6 +64,8 @@ from .ui.texture_operations import CLASSES as TEXTURE_UI_CLASSES
 
 from .properties.effect import OP_TextureEffect
 from .ui.material_director import CLASSES as DIRECTOR_CLASSES, OP_DirectorSettings
+from .ui.workshop import CLASSES as WORKSHOP_CLASSES, OP_WorkshopSettings
+from .studio import bridge
 
 CLASSES = (
     OP_TextureEffect,
@@ -138,6 +140,7 @@ CLASSES = (
     OP_OT_workspace,
     OP_OT_dock_popup,
     OP_OT_dock_events,
+    *WORKSHOP_CLASSES,
 ) + TEXTURE_UI_CLASSES + NATIVE_CLASSES + MASK_VIEW_CLASSES + COMPANION_CLASSES + BAKE_VIEW_CLASSES + EXPORT_VIEW_CLASSES + CLEAN_VIEW_CLASSES + AGING_UI_CLASSES + TEXTURE_SET_NODE_CLASSES + MASK_GRAPH_CLASSES + MASK_GRAPH_EDIT_CLASSES + GRAPH_TREE_CLASSES + GRAPH_OPERATOR_CLASSES + MODULE_CLASSES + SCENE_FIELD_CLASSES + TARGET_CLASSES + VECTOR_BRUSH_CLASSES + STROKE_PANEL_CLASSES + DIRECTOR_CLASSES + PERFORMANCE_CLASSES + BAKE_CORRECTION_CLASSES + PHYSICAL_SCALE_CLASSES + DECAL_CLASSES
 
 
@@ -177,6 +180,10 @@ def register():
         bpy.types.Scene.open_painter = bpy.props.PointerProperty(type=OP_Project)
         bpy.types.WindowManager.open_painter_director = bpy.props.PointerProperty(type=OP_DirectorSettings)
         _cleanups.append(lambda: delattr(bpy.types.WindowManager, 'open_painter_director'))
+        bpy.types.WindowManager.open_painter_workshop = bpy.props.PointerProperty(type=OP_WorkshopSettings)
+        _cleanups.append(lambda: delattr(bpy.types.WindowManager, 'open_painter_workshop'))
+        _cleanups.append(bridge.unregister)
+        bridge.register()
         export_view.register()
         _cleanups.append(export_view.unregister)
         for initialize, cleanup in ((native_lifecycle.register,native_lifecycle.unregister),

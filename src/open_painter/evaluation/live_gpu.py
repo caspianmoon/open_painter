@@ -53,7 +53,7 @@ vec3 set_sat(vec3 c, float s) {
 }
 vec3 normal_unit(vec3 c) {
   float size=length(c);
-  return size>1e-8 ? c/max(size,1e-8) : vec3(0.0,0.0,1.0);
+  return size>1e-6 ? c/max(size,1e-6) : vec3(0.0,0.0,1.0);
 }
 vec3 blend_value(vec3 b, vec3 s, int mode) {
   if(mode==0) return s;
@@ -83,7 +83,7 @@ vec3 blend_value(vec3 b, vec3 s, int mode) {
   if(mode==21) return set_lum(set_sat(b,saturation(s)),lum(b));
   if(mode==22) return set_lum(s,lum(b));
   if(mode==23) return set_lum(b,lum(s));
-  vec3 n1=b*2.0-1.0, n2=s*2.0-1.0, result=n2;
+  vec3 n1=normal_unit(b*2.0-1.0), n2=normal_unit(s*2.0-1.0), result=n2;
   if(mode==24) result=vec3(n1.xy+n2.xy,n1.z*n2.z);
   if(mode==25) {
     vec3 t=n1+vec3(0.0,0.0,1.0), u=n2*vec3(-1.0,-1.0,1.0);

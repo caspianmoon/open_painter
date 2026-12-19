@@ -1,0 +1,354 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "description": "sRGB hex color",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "type": "string"
+    },
+    "environment": {
+      "default": "OUTDOOR_URBAN",
+      "enum": [
+        "INDOOR",
+        "STORAGE",
+        "HUMID_INTERIOR",
+        "OUTDOOR_URBAN",
+        "COASTAL",
+        "ARID",
+        "INDUSTRIAL",
+        "TROPICAL",
+        "ALPINE",
+        "UNDERGROUND"
+      ],
+      "type": "string"
+    },
+    "events": {
+      "default": [],
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "REPAINT",
+              "CLEAN",
+              "RUST_REMOVAL",
+              "POLISH",
+              "PROTECTIVE_TREATMENT",
+              "WOOD_TREATMENT"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "maximum": 120,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "year",
+          "action"
+        ],
+        "type": "object"
+      },
+      "maxItems": 12,
+      "type": "array"
+    },
+    "height_distance": {
+      "default": 0.012,
+      "description": "Displacement in metres per one-metre tile",
+      "maximum": 0.08,
+      "minimum": 0,
+      "type": "number"
+    },
+    "layers": {
+      "default": [],
+      "description": "Editable fills in bottom-to-top order",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "blend": {
+            "default": "NORMAL",
+            "enum": [
+              "NORMAL",
+              "MULTIPLY",
+              "SCREEN",
+              "OVERLAY",
+              "SOFT_LIGHT",
+              "DARKEN",
+              "LIGHTEN",
+              "DIFFERENCE"
+            ],
+            "type": "string"
+          },
+          "color": {
+            "description": "sRGB hex color",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "direction": {
+            "default": "vertical",
+            "enum": [
+              "vertical",
+              "horizontal",
+              "rising",
+              "falling"
+            ],
+            "type": "string"
+          },
+          "feather": {
+            "default": 0.025,
+            "maximum": 0.5,
+            "minimum": 0.001,
+            "type": "number"
+          },
+          "height": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "height_gate": {
+            "default": "all",
+            "description": "Live selection from accumulated height below this layer",
+            "enum": [
+              "all",
+              "above",
+              "below"
+            ],
+            "type": "string"
+          },
+          "invert": {
+            "default": false,
+            "type": "boolean"
+          },
+          "level": {
+            "default": 0.5,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "mask": {
+            "default": "full",
+            "enum": [
+              "full",
+              "grain",
+              "chips",
+              "scratches",
+              "edges",
+              "cavities",
+              "stains",
+              "veins",
+              "cracks",
+              "streaks",
+              "flecks",
+              "hammer",
+              "stripes",
+              "halftone",
+              "rings",
+              "brush"
+            ],
+            "type": "string"
+          },
+          "metallic": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 48,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "repeats": {
+            "default": 8,
+            "description": "Pattern frequency for decorative masks",
+            "maximum": 48,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "roughness": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "threshold": {
+            "default": 0,
+            "description": "Remove weak marks from this mask",
+            "maximum": 0.99,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "maxItems": 12,
+      "type": "array"
+    },
+    "maintenance": {
+      "default": "OCCASIONAL",
+      "enum": [
+        "NONE",
+        "OCCASIONAL",
+        "REGULAR",
+        "METICULOUS"
+      ],
+      "type": "string"
+    },
+    "material": {
+      "enum": [
+        "CARBON_STEEL",
+        "STAINLESS_STEEL",
+        "CAST_IRON",
+        "ALUMINUM",
+        "COPPER",
+        "BRASS",
+        "BRONZE",
+        "ZINC",
+        "GALVANIZED_STEEL",
+        "TITANIUM",
+        "OAK",
+        "PINE",
+        "WALNUT",
+        "MAHOGANY",
+        "PLYWOOD",
+        "MDF",
+        "TREATED_WOOD",
+        "ABS",
+        "PVC",
+        "POLYCARBONATE",
+        "POLYPROPYLENE",
+        "POLYETHYLENE",
+        "NYLON",
+        "RUBBER",
+        "SILICONE",
+        "CONCRETE",
+        "BRICK",
+        "PLASTER",
+        "MARBLE",
+        "GRANITE",
+        "CERAMIC",
+        "CANVAS",
+        "DENIM",
+        "WOOL",
+        "LEATHER"
+      ],
+      "type": "string"
+    },
+    "mesh_wear": {
+      "default": false,
+      "description": "Add edge and dirt generators driven by local baked AO and curvature",
+      "type": "boolean"
+    },
+    "normal": {
+      "default": "OpenGL",
+      "enum": [
+        "OpenGL",
+        "DirectX"
+      ],
+      "type": "string"
+    },
+    "occlusion": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "paint": {
+      "default": "NONE",
+      "enum": [
+        "NONE",
+        "POWDER_COAT",
+        "OIL_PAINT",
+        "ACRYLIC_PAINT",
+        "POLYURETHANE_PAINT",
+        "ENAMEL"
+      ],
+      "type": "string"
+    },
+    "pattern": {
+      "default": "continuous",
+      "enum": [
+        "continuous",
+        "panels",
+        "boards",
+        "brick",
+        "hex"
+      ],
+      "type": "string"
+    },
+    "peeling": {
+      "default": 0.25,
+      "description": "Raised curling lip on paint breaks",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "primer": {
+      "default": "NONE",
+      "enum": [
+        "NONE",
+        "EPOXY_PRIMER",
+        "ZINC_PRIMER"
+      ],
+      "type": "string"
+    },
+    "resolution": {
+      "default": 512,
+      "enum": [
+        256,
+        512,
+        1024
+      ],
+      "type": "integer"
+    },
+    "runoff": {
+      "default": 0,
+      "description": "Directional rain stains drawn down from areas of damage",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "seed": {
+      "default": 42,
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "usage": {
+      "default": "MODERATE",
+      "enum": [
+        "NONE",
+        "LIGHT",
+        "MODERATE",
+        "HEAVY",
+        "ABUSED"
+      ],
+      "type": "string"
+    },
+    "wear": {
+      "default": 0.45,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "years": {
+      "default": 0,
+      "maximum": 120,
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [
+    "material"
+  ],
+  "type": "object"
+}

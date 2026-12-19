@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .blender-test/
+/mcp_server/*.log
 *.blend1
 .venv/
 

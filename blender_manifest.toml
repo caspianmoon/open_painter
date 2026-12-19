@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "open_painter"
-version = "0.15.1"
+version = "0.16.0"
 name = "Open Painter"
 tagline = "Layer, bake, paint and export PBR texture sets"
 maintainer = "Open Painter contributors"
@@ -12,4 +12,4 @@ copyright = ["2026 Open Painter contributors"]
 website = "https://openpainter.dev"
 [permissions]
 files = "Save smart materials and export textures to a chosen folder"
-network = "Connect Codex to direct editable materials with your account"
+network = "Connect Material Director or pair an AI client with the local add-on through the Open Painter MCP relay"

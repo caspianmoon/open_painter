@@ -1,5 +1,19 @@
 # Changes
 
+## 0.16.0 — Material Workshop and local MCP
+
+- Preview and save procedural PBR textures inside Blender. Start with six finishes, add
+  decorative masks and place accents on high spots or in recesses using live height references.
+- Pair an AI assistant through [Open Painter MCP](https://mcp.openpainter.dev/).
+  Blender renders and stores the textures locally. Opt in to append a new layer folder to
+  one texture set. See the [pairing guide](docs/mcp.md).
+- Vary edge abrasion along exposed crests, keep dirt in sheltered areas and add optional
+  height occlusion to exported AO without crossing UV chart boundaries.
+- Preserve normal directions through filtered layers and keep nearly neutral pixels stable
+  across CPU and GPU blending. Native library ABI 14 is unchanged.
+- Model worn coating thickness, salt carried between exposure periods, dated maintenance
+  and gradual oxide growth. New artistic controls include raised paint chips and rain wash.
+
 ## 0.15.1 — Material library recovery
 
 - Recover from malformed cached library metadata and rebuild damaged asset libraries with Refresh.

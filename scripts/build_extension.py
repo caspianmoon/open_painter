@@ -17,7 +17,7 @@ GUIDES = ("user-guide.md", "texture-workflow-v1.md", "anchor-points.md", "asset-
           "bake-doctor.md", "bake-diagnostics.md", "damaged-bevel.md", "decal-objects.md",
           "geometry-effects.md", "gpu-authoring-tools.md", "layer-performance.md", "mask-architecture.md",
           "mask-graphs.md", "master-controls.md", "material-aging.md", "material-catalog.md",
-          "material-director.md", "material-modules.md", "mesh-masks.md", "open-graph.md",
+          "material-director.md", "material-modules.md", "mcp.md", "mesh-masks.md", "open-graph.md",
           "open-painter-engine.md", "physical-scale.md", "scene-fields.md", "surface-filters.md",
           "target-renderer.md", "udim-workflow.md", "vector-strokes.md")
 version = tomllib.loads((root / "blender_manifest.toml").read_text(encoding="utf-8"))["version"]

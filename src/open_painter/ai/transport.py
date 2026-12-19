@@ -14,7 +14,7 @@ from .protocol import Decoder, MAX_BUFFER, VERSION, encode
 
 
 class Connection:
-    def __init__(self, binary, state_directory, *, credentials="keyring"):
+    def __init__(self, binary, state_directory, *, credentials="keyring", mcp=False):
         self.state_directory = Path(state_directory).resolve()
         binary = (shutil.which(binary) or binary) if binary else ""
         if binary and not Path(binary).is_file():
@@ -40,7 +40,8 @@ class Connection:
                 kwargs["start_new_session"] = True
             else:
                 kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-            self.process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("companion.py"))], **kwargs)
+            helper = "mcp_companion.py" if mcp else "companion.py"
+            self.process = subprocess.Popen([sys.executable, str(Path(__file__).with_name(helper))], **kwargs)
             self.process.stdin.write(encode(dict(port=self.listener.getsockname()[1], token=self.token,
                                                 binary=str(Path(binary).resolve()) if binary else "", binary_dirs=self.binary_dirs,
                                                 state_directory=str(state_directory), credentials=credentials)))

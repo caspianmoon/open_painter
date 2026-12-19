@@ -80,6 +80,10 @@ def draw_destination(layout, context, view, plan):
             if settings.preset == "CUSTOM":
                 for c in "rgba":
                     body.prop(settings, "custom_" + c)
+            if any(item.set_id == ts.id and any(
+                    out.definition == "AO" or (isinstance(out.definition, tuple) and "AO" in out.definition)
+                    for out in item.outputs) for item in plan.sets):
+                body.prop(settings, "relief_ao", slider=True)
             body.prop(settings, "padding_mode")
             if settings.padding_mode == "CUSTOM":
                 body.prop(settings, "padding_pixels")

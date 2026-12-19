@@ -2795,9 +2795,13 @@ class Graph(Math):
                 self.math('SUBTRACT', 1, width)), self.math('MAXIMUM', width, 1e-4)))
             if micro is not None:
                 band = self.math('MAXIMUM', band, micro[0])
+            loss = self.math('MULTIPLY', strength, self.math('SUBTRACT', 1, self.clamp(noise())))
+            cut = self.math('MULTIPLY', .75, loss)
+            band = self.math('DIVIDE', self.math('MAXIMUM', self.math('SUBTRACT', band, cut), 0),
+                             self.math('SUBTRACT', 1, cut))
             value = self.clamp(self.math('MULTIPLY', self.math('MULTIPLY', band,
                 self.math('MULTIPLY', 2, amount)), contrast))
-            value = breakup(value)
+            value = self.math('MULTIPLY', value, self.math('SUBTRACT', 1, loss))
             if any(m.kind == 'AO' and m.image for m in self.ts.baked_maps):
                 value = self.math('MULTIPLY', value, self.clamp(red('AO')))
             if kind == 'CHIPS':
@@ -2810,11 +2814,13 @@ class Graph(Math):
             if micro is not None:
                 ao = self.math('MINIMUM', ao, self.math('SUBTRACT', 1, micro[1]))
                 curvature = self.math('MAXIMUM', curvature, micro[0])
-            cavity = self.math('SUBTRACT', 1, ao)
-            value = self.math('MULTIPLY', cavity, self.math('ADD', .8,
-                self.math('MULTIPLY', .2, self.math('SUBTRACT', 1, curvature))))
-            value = self.math('ADD', value, self.math('SUBTRACT', amount, .5))
-            value = self.math('ADD', value, self.math('MULTIPLY', self.math('SUBTRACT', noise(), .5), strength))
+            cavity = self.clamp(self.math('SUBTRACT', 1, ao))
+            shelter = self.math('MULTIPLY', cavity, self.math('SUBTRACT', 1,
+                self.math('MULTIPLY', .65, self.clamp(curvature))))
+            variation = self.math('ADD', 1, self.math('MULTIPLY',
+                self.math('SUBTRACT', self.clamp(noise()), .5), strength))
+            value = self.math('MULTIPLY', self.math('MULTIPLY', shelter,
+                self.math('MULTIPLY', 2, amount)), variation)
             return self.clamp(self.math('MULTIPLY', value, contrast))
         if kind in {'CAVITY_DIRT', 'RUST'}:
             cavity = self.clamp(self.math('SUBTRACT', 1, red('AO')))

@@ -83,8 +83,9 @@ class _Channels:
     """Evaluated channels of a set at the export resolution: resampled with the geometry's
     coverage, combined with height where the normal asks for it, extended into the gutters."""
 
-    def __init__(self, ts, n, pad):
+    def __init__(self, ts, n, pad, relief_ao=0):
         self.ts, self.n, self.pad = ts, n, pad
+        self.relief_ao = relief_ao
         self.cache, self.raw = {}, {}
         self.report = {"padding": pad, "geometry": False}
         self.source_ownership = self.ownership = None
@@ -159,6 +160,9 @@ class _Channels:
             # Height relief at the export texel spacing, on the chart-aware metric, before
             # the gutters exist: padded texels would otherwise flatten the border gradient.
             value = surface_normal(self.ts, value, self.resampled("HEIGHT"))
+        if key == "AO" and self.relief_ao > 0:
+            from .relief_ao import combine
+            value = combine(self.ts, value, self.resampled("HEIGHT"), self.relief_ao)
         self.raw[key] = value
         return value
 
@@ -192,7 +196,7 @@ def generate(context, ts, settings, naming=None, directory=None):
     detect(context.scene, force=True)
     LayerEvaluator(context.scene).evaluate_texture_set(ts.id)
     n = int(settings.resolution) if settings.resolution != "SET" else int(ts.resolution)
-    channels = _Channels(ts, n, padding.effective_padding(settings, n))
+    channels = _Channels(ts, n, padding.effective_padding(settings, n), getattr(settings, "relief_ao", 0))
     staging = TemporaryDirectory(prefix="open-painter-export-")
     generated = Generated(destinations, [], staging=staging)
     try:

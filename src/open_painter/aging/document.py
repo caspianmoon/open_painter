@@ -71,7 +71,9 @@ def build(state, construction, seed=0):
         oxide = roles['oxidation']
         # Each deposited region is opaque at modest ages; age primarily grows
         # its footprint, rather than turning every metal pixel orange at once.
-        oxide['opacity'] = min(1., o['oxidation'] * 4)
+        # Accumulate thin films as coverage, avoiding a hard plateau at
+        # 25% corrosion where keyframed aging used to stop changing opacity.
+        oxide['opacity'] = 1 - (1 - o['oxidation']) ** 3
         oxide['mask'] = growth(o['oxidation'], operation='NORMAL')
         oxide['mask_effects'] = [mask('CAVITY_DIRT', .18, 28, noise_strength=.6,
                                      operation='MAX', strength=o['oxidation'] * .65)]
@@ -86,7 +88,7 @@ def build(state, construction, seed=0):
                          height_range=(.492, .522) if rusty else (.499, .508),
                          projection='TRIPLANAR', triplanar_hardness=8,
                          roughness=.88 if rusty else .74,
-                         opacity=min(1., o['corrosion'] * 4))
+                         opacity=1 - (1 - o['corrosion']) ** 3)
         for spec in (oxide, corrosion):
             if rusty:
                 spec['color'] = tuple(c * .38 for c in material.patina_color)
@@ -105,7 +107,7 @@ def build(state, construction, seed=0):
                                              operation='MAX', strength=o['corrosion'] * .65)]
         if 'patina' in roles:
             spec = roles['patina']
-            spec.update(opacity=min(1., o['patina'] * 3), procedural='CORROSION_GRAIN',
+            spec.update(opacity=1 - (1 - o['patina']) ** 3, procedural='CORROSION_GRAIN',
                         scale=60, detail=.45, height_range=(.500, .507), projection='TRIPLANAR')
             spec['mask'] = growth(o['patina'], operation='NORMAL')
             spec['mask_effects'] = []

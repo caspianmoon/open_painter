@@ -160,10 +160,12 @@ def step(state, construction, exposure, usage, maintenance, dt, seed=0):
     """Advance the state by ``dt`` years under constant conditions."""
     m = construction.substrate
     film = construction.film
-    outer = construction.outer
     primer = construction.primer
     processes = set(m.processes)
     wet = exposure.humidity * 0.55 + exposure.rain * 0.45
+    # Retained deposits carry a wet, salty history into later periods.
+    # Dry storage arrests the effect. Cleaning removes the reservoir.
+    chlorides = _clamp(exposure.salt + (1 - exposure.salt) * state.salt * wet)
     protect = 1.0 - 0.6 * maintenance.protective_treatment      # wax, oil, sealant slow light and water
     vary = lambda index, spread=0.25: 1.0 + spread * _noise(seed, index)
 
@@ -174,7 +176,6 @@ def step(state, construction, exposure, usage, maintenance, dt, seed=0):
     if film:
         # --- the outer film: light, heat, moisture and people work on it first -------
         f = film[-1]
-        intact = 1.0 - state.coating_loss
         uv = exposure.uv * f.uv_sensitivity * protect
         state.fade = _grow(state.fade, (uv * 0.09 + exposure.temperature * uv * 0.04) * vary(1), dt)
         state.gloss_loss = _grow(state.gloss_loss, (uv * 0.12 + wet * 0.03 + exposure.pollution * 0.04 + usage.abrasion * 0.05) * vary(2), dt)
@@ -189,7 +190,12 @@ def step(state, construction, exposure, usage, maintenance, dt, seed=0):
         state.coating_cracking = _grow(state.coating_cracking, cracking * vary(7), dt)
         # Loss: chips from impacts and abrasion at edges, delamination where cracks let
         # moisture under a film that no longer holds, lifting over corrosion below.
-        loss = ((usage.impact * 0.08 + usage.abrasion * 0.02) / (0.3 + f.adhesion)
+        # Thin brittle finishes chip sooner. Overlapping coats slow scuffing,
+        # but don't prevent lifting from existing corrosion underneath.
+        thickness = sum(c.thickness for c in film)
+        mechanical = (usage.impact * .08 * (1.5 - f.flexibility)
+                      + usage.abrasion * .02 * (1.5 - f.hardness)) / (.5 + thickness)
+        loss = (mechanical / (0.3 + f.adhesion)
                 + state.coating_cracking * wet * 0.16 / (0.3 + f.adhesion)
                 + state.corrosion * 0.20 + state.coating_loss * wet * 0.03)
         state.coating_loss = _grow(state.coating_loss, loss * vary(8), dt)
@@ -206,6 +212,8 @@ def step(state, construction, exposure, usage, maintenance, dt, seed=0):
             barrier = 1.0 - f.barrier
         state.substrate_exposure = _clamp(exposed)
         # Moisture that reaches the substrate through the film: cracks, thin spots, edges.
+        if primer is not None and primer is not f:
+            barrier *= 1 - f.barrier * (1 - state.coating_cracking)
         through = barrier * (0.05 + state.coating_cracking * 0.6) * (1.0 - state.coating_loss)
     else:
         state.substrate_exposure = 1.0
@@ -229,19 +237,19 @@ def step(state, construction, exposure, usage, maintenance, dt, seed=0):
     # --- the substrate --------------------------------------------------------------
     if "OXIDATION" in processes:
         # Salts and acid deposition attack through moisture: a dry desert keeps even salty steel.
-        corrosive = 0.04 + wet ** 1.5 * 0.7 + (exposure.salt * m.salt_sensitivity * 1.1 + exposure.pollution * 0.35) * (0.2 + wet)
+        corrosive = 0.04 + wet ** 1.5 * 0.7 + (chlorides * m.salt_sensitivity * 1.1 + exposure.pollution * 0.35) * (0.2 + wet)
         state.oxidation = _grow(state.oxidation, m.oxidation_rate * corrosive * reach * 0.30 * vary(10), dt)
         state.oxidation = _decay(state.oxidation, maintenance.rust_removal * 0.5 + maintenance.polishing * 0.15, dt)
     if "ATMOSPHERIC_CORROSION" in processes:
         damage = _clamp(exposed + state.coating_cracking * 0.4 + state.impact * 0.3 + (0.0 if film else 0.6))
-        local = wet ** 1.5 * 0.6 + (exposure.salt * m.salt_sensitivity * 1.4 + exposure.pollution * 0.3) * (0.15 + wet)
+        local = wet ** 1.5 * 0.6 + (chlorides * m.salt_sensitivity * 1.4 + exposure.pollution * 0.3) * (0.15 + wet)
         state.corrosion = _grow(state.corrosion, m.corrosion_rate * local * damage * 0.35 * vary(11), dt)
         state.corrosion = _decay(state.corrosion, maintenance.rust_removal * 0.6, dt)
     if "PATINATION" in processes:
         state.patina = _grow(state.patina, state.oxidation * (0.3 + wet * 0.7) * 0.25 * vary(12), dt)
         state.patina = _decay(state.patina, maintenance.polishing * 0.4, dt)
     if "BLEACHING" in processes:
-        state.bleaching = _grow(state.bleaching, exposure.uv * m.uv_sensitivity * protect * 0.12 * (1.0 - state.coating_loss * 0.0) * reach * vary(13), dt)
+        state.bleaching = _grow(state.bleaching, exposure.uv * m.uv_sensitivity * protect * 0.12 * reach * vary(13), dt)
     if "WOOD_GREYING" in processes:
         state.wood_greying = _grow(state.wood_greying, exposure.uv * wet * m.uv_sensitivity * 0.75 * reach * vary(14), dt)
         state.wood_greying = _decay(state.wood_greying, maintenance.wood_treatment * 0.3, dt)
@@ -346,13 +354,20 @@ def simulate(construction, segments, events=(), seed=0, until=None, samples=None
     for segment in segments:
         end = min(elapsed + segment.years, until)
         while elapsed < end - 1e-9:
-            dt = min(STEP, end - elapsed)
             while pending and pending[0].year <= elapsed + 1e-9:
                 apply_event(state, construction, pending.pop(0).kind)
+            # Split at the event itself even between month boundaries. Keep
+            # yearly samples on their anniversaries after a fractional period.
+            dt = min(STEP, end - elapsed, next_sample - elapsed)
+            if pending:
+                dt = min(dt, pending[0].year - elapsed)
             step(state, construction, segment.exposure, segment.usage, segment.maintenance, dt, seed)
             elapsed += dt
-            if samples is not None and elapsed + 1e-9 >= next_sample:
-                samples.append((round(elapsed, 3), state.outcomes()))
+            if elapsed + 1e-9 >= next_sample:
+                while pending and pending[0].year <= elapsed + 1e-9:
+                    apply_event(state, construction, pending.pop(0).kind)
+                if samples is not None:
+                    samples.append((round(elapsed, 3), state.outcomes()))
                 next_sample += 1.0
         if elapsed >= until - 1e-9:
             break

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Painter MCP · Texture tools for AI</title>
+<style>
+:root{color-scheme:dark;--soft:#a1a1a6;--line:#ffffff21;--blue:#65b4ff}
+*{box-sizing:border-box}
+body{background:#050505;color:#f5f5f7;margin:0;font:16px/1.52 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.018em}
+header,main,footer{margin:auto;width:min(1120px,91%)}
+header,footer,.bar,.row,.endpoints{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:22px 0;border-bottom:1px solid var(--line)}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+header a{display:flex;align-items:center;color:inherit;font-size:19px;letter-spacing:-.05em;font-weight:650;gap:8px}
+header a:last-child{color:#c8c8ce;font-size:14px;font-weight:450;letter-spacing:normal}
+main{display:grid;grid-template-columns:1.23fr 1fr;align-items:center;gap:8%;padding:clamp(42px,8vh,96px) 0}
+h1{font-size:clamp(46px,5vw,72px);line-height:1.02;letter-spacing:-.067em;font-weight:600;margin:20px 0}
+p,footer{color:var(--soft)}p{margin:0 0 26px;font-size:18px;max-width:48ch}
+small,.label{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:600;color:var(--soft)}
+.label{display:flex;gap:9px;align-items:center}.label::before{content:"";width:8px;height:8px;border-radius:50%;background:#59d884}
+h2{font-size:17px;font-weight:550;letter-spacing:-.02em;margin:34px 0 8px}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.endpoints{padding:7px 8px 7px 14px;background:#141416;border:1px solid var(--line);border-radius:12px}
+button,select,.action{font:inherit;font-size:14px;font-weight:550;color:#eee;background:#27272a;border-radius:8px;border:0;padding:10px 14px;cursor:pointer}
+button:hover{background:#36363a}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+button:disabled{opacity:.65;cursor:progress}
+.action{background:#f5f5f7;color:#101010}.action:hover{background:white}
+details{margin-top:14px}summary{font-size:14px;cursor:pointer;color:#bec0c4}
+pre{white-space:pre-wrap;padding:16px;background:#111;border-radius:10px}
+blockquote{border-left:2px solid #555;margin:12px 0 0;padding:0 18px;color:#ceced2;font-size:16px}
+section{min-width:0}
+figure{margin:0;background:#131315;border:1px solid var(--line);padding:16px;border-radius:18px}
+figure{padding:clamp(22px,4vw,40px);background:linear-gradient(145deg,#192329,#101012 70%)}
+figure h2{font-size:24px;letter-spacing:-.03em;margin:0 0 26px}
+ol{margin:0;padding:0;counter-reset:step;list-style:none}
+li{counter-increment:step;position:relative;padding-left:48px}
+li+li{margin-top:24px}li::before{content:counter(step);position:absolute;left:0;top:1px;color:#a8d5fb;border:1px solid #6baade66;border-radius:50%;width:30px;text-align:center;line-height:30px;font-size:14px}
+li p{font-size:15px;margin:5px 0 0}strong{color:white}
+footer{font-size:13px;border-top:1px solid var(--line);padding:22px 0 42px;flex-wrap:wrap}
+@media(max-width:860px){main{grid-template-columns:1fr;gap:36px}header,main,footer{max-width:590px}code{font-size:12px}.row button{padding:10px}h2{margin-top:24px}}
+</style>
+<header>
+<a href="https://openpainter.dev"><svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M14 52V29C14 16.85 22.85 8 35 8s22 8.85 22 21c0 10.2-6.6 17.2-16.1 20.1L31 53l3.7-9.8c1.1-3 3.6-5.2 6.5-7.4A10.9 10.9 0 0 0 46 27c-1-5.2-5.5-9-11-9-6.6 0-11 4.8-11 11v23a5 5 0 0 1-10 0Z"/></svg>Open Painter</a>
+<a href="https://openpainter.dev/docs">Artist guide ↗</a>
+</header>
+<main>
+<section>
+<div class="label">Open Painter MCP</div>
+<h1>Direct your materials<br>in Blender.</h1>
+<p>Connect an AI assistant to Open Painter. Your computer builds the layers and saves the textures. Your meshes and pixels stay on your machine.</p>
+<h2>Streamable HTTP endpoint</h2>
+<div class="endpoints"><code id="endpoint">{{origin}}/mcp</code><button id="copy">Copy</button></div>
+<details><summary>Client configuration</summary>
+<pre><code>{
+  "mcpServers": {
+    "openpainter": {
+      "url": "{{origin}}/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_SESSION_TOKEN"
+      }
+    }
+  }
+}</code></pre>
+Keep your session token in your client's connection settings. Never paste it into a prompt.
+</details>
+<h2>Try a prompt</h2>
+<blockquote>Show me the local kintsugi preset with finer gold seams on indigo ceramic. Preview it in Blender, then save the maps and editable material.</blockquote>
+</section>
+<figure>
+<h2>Pair your local add-on</h2>
+<ol>
+<li><strong>Open the workshop</strong><p>In an MCP-enabled build of Open Painter, open the Assistant sidebar and expand Material Workshop.</p></li>
+<li><strong>Connect this session</strong><p>Allow online access in Blender. To permit layer edits, choose a texture set and enable edits. Click Connect MCP, then Copy Token.</p></li>
+<li><strong>Set up your AI client</strong><p>Add the endpoint and set the bearer token. Ask the assistant to run <code>connection_status</code>.</p></li>
+<li><strong>Work locally</strong><p>See the preview in Blender and click Open Output for the files. Disconnect to revoke access. Each session lasts up to two hours.</p></li>
+</ol>
+</figure>
+</main>
+<footer><span>Open Painter · Session relay</span><span>Only recipes, catalog information and result metadata pass through this service.</span></footer>
+<script>
+const button=document.getElementById('copy')
+button.onclick=async()=>{
+ const node=document.getElementById('endpoint')
+ try {await navigator.clipboard.writeText(node.textContent);button.textContent='Copied'}
+ catch { window.getSelection().selectAllChildren(node);button.textContent='Selected' }
+ setTimeout(()=>button.textContent='Copy',1800)
+}
+</script>
+</html>

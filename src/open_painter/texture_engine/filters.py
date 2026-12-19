@@ -258,10 +258,12 @@ def _gradient(data):
 
 
 def _normalize(vector):
+    # Unpremultiplying a masked mid-grey can leave a few float32 ulps
+    # around zero. Amplifying that residual would invent a direction.
     length = np.linalg.norm(vector, axis=-1, keepdims=True)
     fallback = np.zeros_like(vector)
     fallback[..., 2] = 1
-    return np.where(length > 1e-8, vector / np.maximum(length, 1e-8), fallback)
+    return np.where(length > 1e-6, vector / np.maximum(length, 1e-6), fallback)
 
 
 def height_to_normal(height, strength=1):
@@ -279,9 +281,12 @@ def normal_combine(base, detail, mode="RNM"):
     base, detail = np.asarray(base, np.float32), np.asarray(detail, np.float32)
     if base.shape[-1] < 3 or detail.shape[-1] < 3:
         raise ValueError("Normal composition needs RGB normal maps")
-    n1, n2 = base[..., :3] * 2 - 1, detail[..., :3] * 2 - 1
+    # Filtering, masks and passthrough groups shorten encoded vectors.
+    # Restore directions before RNM/whiteout, not just on the final output.
+    n1 = _normalize(base[..., :3] * 2 - 1)
+    n2 = _normalize(detail[..., :3] * 2 - 1)
     if mode.upper() in {"REPLACE", "REPLACE_NORMAL"}:
-        normal = n2
+        normal = np.broadcast_to(n2, np.broadcast_shapes(n1.shape, n2.shape))
     elif mode.upper() in {"WHITEOUT", "WHITEOUT_NORMAL"}:
         normal = np.stack((n1[..., 0] + n2[..., 0], n1[..., 1] + n2[..., 1],
                            n1[..., 2] * n2[..., 2]), axis=-1)
@@ -299,7 +304,8 @@ def normal_combine(base, detail, mode="RNM"):
         raise ValueError(f"Unknown normal blend: {mode}")
     result = (_normalize(normal) + 1) * 0.5
     if base.shape[-1] > 3:
-        result = np.concatenate((result, base[..., 3:]), axis=-1)
+        alpha = np.broadcast_to(base[..., 3:], result.shape[:-1] + base[..., 3:].shape[-1:])
+        result = np.concatenate((result, alpha), axis=-1)
     return result.astype(np.float32)
 
 

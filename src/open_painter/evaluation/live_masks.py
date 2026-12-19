@@ -57,6 +57,9 @@ def validate(ts, layer, n):
             raise UnsupportedMask('Mask combination requires CPU evaluation')
         if mask.generator in {'EDGE_WEAR', 'CHIPS'} and getattr(mask, 'edge_width', 1.0) < 1:
             raise UnsupportedMask('A narrowed edge width requires CPU evaluation')
+        if (mask.generator in {'EDGE_WEAR', 'CHIPS'} and getattr(mask, 'edge_size', 1.0) != 1.0
+                and {'CURVATURE_THIN', 'CURVATURE_WIDE', 'CURVATURE_XWIDE'} <= available):
+            raise UnsupportedMask('Blending several curvature reaches requires CPU evaluation')
         if getattr(mask, 'edge_source', 'BAKED') == 'LIVE':
             raise UnsupportedMask('Live geometry edges require the CPU evaluator')
         if getattr(mask, 'detail_height_anchor', '') or getattr(mask, 'detail_normal_anchor', ''):
@@ -133,15 +136,18 @@ void main() {
   float value;
   if(kind==0||kind==1) {
     float curvature=clamp(sample_map(curvature_map,uv),0.0,1.0);
-    value=clamp((curvature*(2.0*amount))*contrast,0.0,1.0);
-    value*=((1.0-noise_strength)+clamp(noise,0.0,1.0)*noise_strength);
+    float loss=noise_strength*(1.0-clamp(noise,0.0,1.0));
+    float cut=0.75*loss;
+    curvature=max(curvature-cut,0.0)/(1.0-cut);
+    value=clamp((curvature*(2.0*amount))*contrast,0.0,1.0)*(1.0-loss);
     if(generator.w>0.5)value*=clamp(sample_map(ao_map,uv),0.0,1.0);
     value=clamp(value,0.0,1.0);
     if(kind==1)value*=0.15+0.85*threshold_value(texelFetch(chip_field,p,0).r);
   }
   else if(kind==2) {
     float ao=sample_map(ao_map,uv), curvature=sample_map(curvature_map,uv);
-    value=(1.0-ao)*(0.8+0.2*(1.0-curvature))+(amount-0.5)+(noise-0.5)*noise_strength;
+    float shelter=clamp(1.0-ao,0.0,1.0)*(1.0-0.65*clamp(curvature,0.0,1.0));
+    value=shelter*(2.0*amount)*(1.0+(clamp(noise,0.0,1.0)-0.5)*noise_strength);
     value=clamp(value*contrast,0.0,1.0);
   }
   else if(kind==3||kind==4) {
