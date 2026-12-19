@@ -55,6 +55,10 @@ def launch_failure(stderr):
     # "env: node: No such file or directory" explains a wrong PATH far better
     # than asking for the executable again. Keep the hint short and path-free.
     lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    # GNU env can append a shebang usage hint after the missing program.
+    # Keep the diagnostic that identifies the failing interpreter.
+    if len(lines) > 1 and "use -[v]S to pass options in shebang lines" in lines[-1]:
+        lines.pop()
     hint = " ".join(w for w in lines[-1].split() if "/" not in w and "\\" not in w)[:120] if lines else ""
     if hint:
         return f"Material Director could not start its runtime ({hint}). Reconnect to retry; clear any custom runtime override to use automatic setup"

@@ -536,6 +536,14 @@ class LaunchTests(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
+    def test_gnu_env_shebang_hint_preserves_missing_program(self):
+        message = codex_client.launch_failure(
+            "/usr/bin/env: ‘node’: No such file or directory\n"
+            "/usr/bin/env: use -[v]S to pass options in shebang lines\n")
+        self.assertIn("node", message)
+        self.assertNotIn("/usr/bin", message)
+        self.assertNotIn("shebang", message)
+
     def test_companion_receives_the_chosen_directory_and_finds_node_there(self):
         decoder = protocol.Decoder()
 
@@ -553,7 +561,11 @@ class LaunchTests(unittest.TestCase):
         config = decoder.pop()
         self.assertEqual(config["binary"], str(self.shim))
         self.assertEqual(config["binary_dirs"][0], str(self.bin))
-        with patch.dict(os.environ, dict(PATH="/usr/bin:/bin")):
+        # The host may have a system node in /usr/bin. Use an isolated PATH
+        # so the only available node is the one beside the chosen launcher.
+        empty = Path(self.directory.name) / "empty"
+        empty.mkdir()
+        with patch.dict(os.environ, dict(PATH=str(empty))):
             launchd = codex_client.launch_environment(self.directory.name)
             with self.assertRaises(ValueError) as failure:
                 codex_client.runtime_version(config["binary"], env=launchd)
