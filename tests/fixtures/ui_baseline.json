@@ -30,16 +30,16 @@
      ]
     },
     "BASE_COLOR": {
-     "hash": "5a225526402973b6",
+     "hash": "a8d03b16d301572e",
      "mean": [
-      0.08221685141324997,
-      0.1669260412454605,
-      0.2693377137184143
+      0.08108700066804886,
+      0.1662241667509079,
+      0.269205778837204
      ],
      "std": [
-      0.043635278940200806,
-      0.03250362351536751,
-      0.019370075315237045
+      0.03917897120118141,
+      0.030536290258169174,
+      0.019951937720179558
      ]
     },
     "EMISSION": {
@@ -56,29 +56,29 @@
      ]
     },
     "HEIGHT": {
-     "hash": "fc7fa8bf78f8f015",
+     "hash": "c0652e9dabb5efc7",
      "mean": [
-      0.5141856074333191,
-      0.5141856074333191,
-      0.5141856074333191
+      0.5142107009887695,
+      0.5142107009887695,
+      0.5142107009887695
      ],
      "std": [
-      0.0011600538855418563,
-      0.0011600538855418563,
-      0.0011600538855418563
+      0.0010695693781599402,
+      0.0010695693781599402,
+      0.0010695693781599402
      ]
     },
     "METALLIC": {
-     "hash": "550c0666c8b57845",
+     "hash": "c8b07d87f5e14933",
      "mean": [
-      0.0030018521938472986,
-      0.0030018521938472986,
-      0.0030018521938472986
+      0.002972787246108055,
+      0.002972787246108055,
+      0.002972787246108055
      ],
      "std": [
-      0.04736054316163063,
-      0.04736054316163063,
-      0.04736054316163063
+      0.04797631502151489,
+      0.04797631502151489,
+      0.04797631502151489
      ]
     },
     "NORMAL": {
@@ -108,26 +108,26 @@
      ]
     },
     "ROUGHNESS": {
-     "hash": "746b072287aed5d5",
+     "hash": "d9108221517db8a0",
      "mean": [
-      0.5087764263153076,
-      0.5087764263153076,
-      0.5087764263153076
+      0.508637547492981,
+      0.508637547492981,
+      0.508637547492981
      ],
      "std": [
-      0.016081340610980988,
-      0.016081340610980988,
-      0.016081340610980988
+      0.01318265963345766,
+      0.01318265963345766,
+      0.01318265963345766
      ]
     }
    },
-   "digest": "d712002717119cc25a07b6ae7d40a3c1d6511067a16bcccec0d6820922b227a5",
+   "digest": "0816b273c5620b0aee9b32c94958672adcac51eb494d13736d3cef4b4cc73d4b",
    "export": [
     {
      "mean": [
-      0.3141898810863495,
-      0.44405505061149597,
-      0.5557324290275574,
+      0.3133007884025574,
+      0.4436115324497223,
+      0.5556591153144836,
       1.0
      ],
      "name": "Body_BaseColor.png",
@@ -138,8 +138,8 @@
     },
     {
      "mean": [
-      0.5010634064674377,
-      0.5010619163513184,
+      0.501063883304596,
+      0.5010617971420288,
       1.0,
       1.0
      ],
@@ -152,8 +152,8 @@
     {
      "mean": [
       1.0,
-      0.5087532997131348,
-      0.0030791889876127243,
+      0.5088287591934204,
+      0.003104717703536153,
       1.0
      ],
      "name": "Body_ORM.png",
@@ -229,7 +229,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cede425d.0e0a0f618c325134872d572be9d67602",
+     "id": "c37009b0.0e0a0f618c325134872d572be9d67602",
      "masks": [],
      "name": "Worn Painted Metal",
      "opacity": 1.0,
@@ -289,7 +289,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "65676853d37d4504920f73cf1dd0139e",
+     "id": "a39e956d1d1043d5bb8ea8981c783096",
      "masks": [],
      "name": "Details",
      "opacity": 1.0,
@@ -349,7 +349,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "8801025a3b8a4d74ae3b23e76939296d",
+     "id": "533c7c750d7c4d708982764560f9e047",
      "masks": [
       [
        "Cavity",
@@ -452,7 +452,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "d4f86ece193343648fce69559c586430",
+     "id": "7c412363048a4d948f074e4cdb7af245",
      "masks": [],
      "name": "Material Aging",
      "opacity": 1.0,
@@ -512,7 +512,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "0de0f00c762f4b40b352332fc217c87f",
+     "id": "debc37e1af374feea0bab3e1fdb5ce32",
      "masks": [],
      "name": "Carbon Steel substrate",
      "opacity": 1.0,
@@ -572,7 +572,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "53f2f72be5b345b48cc47a012ba434a8",
+     "id": "b39c7f15622749a984427694946341d8",
      "masks": [
       [
        "Weathering Front",
@@ -586,11 +586,11 @@
        "GENERATOR",
        "MAX",
        0.18,
-       0.00565
+       0.00129
       ]
      ],
      "name": "Surface rust",
-     "opacity": 0.03477,
+     "opacity": 0.00595,
      "parent": "Material Aging",
      "type": "FILL"
     },
@@ -647,13 +647,13 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "6270746b87da47cc94a6edb1e5e830be",
+     "id": "c66a564c0bcd4e6c9c0a8255668a021f",
      "masks": [
       [
        "Chips",
        "GENERATOR",
        "NORMAL",
-       0.00016,
+       0.0001,
        1.0
       ],
       [
@@ -722,13 +722,13 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "9ccd59daae5e464f981f9485c85dcc41",
+     "id": "fec9bb821900460ebc6f05252579514d",
      "masks": [
       [
        "Chips",
        "GENERATOR",
        "NORMAL",
-       0.08813,
+       0.07273,
        1.0
       ],
       [
@@ -797,7 +797,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "c8e78cf25cf6475e96f630056146cfc7",
+     "id": "853ee034bd3e4f778a9c8e1eb46c7747",
      "masks": [
       [
        "Fine Fissures",
@@ -810,7 +810,7 @@
        "Chips",
        "GENERATOR",
        "MULTIPLY",
-       0.08813,
+       0.07273,
        1.0
       ],
       [
@@ -886,7 +886,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "31488391f350482e906825686fcd23b4",
+     "id": "25baab615ddd4dfb970a3342d7f0af00",
      "masks": [
       [
        "Tapered Scratches",
@@ -906,7 +906,7 @@
        "Chips",
        "GENERATOR",
        "MULTIPLY",
-       0.08813,
+       0.07273,
        1.0
       ],
       [
@@ -975,7 +975,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "8bcf8630e8c548199f9fe8b3ae3e0d1c",
+     "id": "913d3b5fa5b546c89c1226d1ae21f94c",
      "masks": [
       [
        "Edge Wear",
@@ -1043,13 +1043,13 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cc511446d6a34f6c8e481d2d6334f471",
+     "id": "945bbca75ddc4f5cab7183088a853f6b",
      "masks": [
       [
        "Chips",
        "GENERATOR",
        "NORMAL",
-       0.00016,
+       0.0001,
        1.0
       ],
       [
@@ -1061,7 +1061,7 @@
       ]
      ],
      "name": "Corrosion at damage",
-     "opacity": 0.0732,
+     "opacity": 0.05631,
      "parent": "Material Aging",
      "type": "FILL"
     },
@@ -1118,7 +1118,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "8ba11906fd4b48a69c5764e83651c723",
+     "id": "b212aabda2a148989515eb49649158a8",
      "masks": [
       [
        "Concrete Pores",
@@ -1186,7 +1186,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "d2cfa92c733e418bb91a819ada9fef77",
+     "id": "7d56bfd69dc048248fc886afec1236e7",
      "masks": [
       [
        "Runoff Trails",
@@ -1199,12 +1199,12 @@
        "Runoff",
        "GENERATOR",
        "NORMAL",
-       0.35894,
+       0.35901,
        1.0
       ]
      ],
      "name": "Water streaks",
-     "opacity": 0.01787,
+     "opacity": 0.01802,
      "parent": "Material Aging",
      "type": "FILL"
     },
@@ -1261,7 +1261,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "901024a0fb8244ceb804afe4281cb65e",
+     "id": "e2e50403589744b1aa3526e40efb8ef3",
      "masks": [
       [
        "Weathering Front",
@@ -1336,7 +1336,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "d1003747824c417da0649bfbab94b1c0",
+     "id": "7b48ae655a1d47f9a0af7a50be7c5f12",
      "masks": [
       [
        "Weathering Front",
@@ -1411,7 +1411,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "c2e3eab7198d4939abe541b74bfea498",
+     "id": "7ce0bd3b394c4f5fa71e9bdc9f2220de",
      "masks": [
       [
        "Weathering Front",
@@ -1500,7 +1500,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "c9e89e7894af4f0d95cfa07055468735",
+     "id": "6b52a3f1344e4db5889c1b04ee6c10a3",
      "masks": [
       [
        "Weathering Front",
@@ -1575,7 +1575,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "9e802aba9cb14c4d8aa48683eaaea929",
+     "id": "e72ed1c246154a16bfac04db5d6c4a85",
      "masks": [],
      "name": "Stripes",
      "opacity": 0.8,
@@ -1635,7 +1635,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "b20f0968c8a04cd7b79e465c9ef00469",
+     "id": "bba95d77e9dd427baffb23357ae8d174",
      "masks": [
       [
        "Painted Mask",
@@ -1703,7 +1703,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cede425d.2adb8799c0ed5b70adb6674b3f72ddc9",
+     "id": "c37009b0.2adb8799c0ed5b70adb6674b3f72ddc9",
      "masks": [],
      "name": "Steel substrate",
      "opacity": 1.0,
@@ -1763,7 +1763,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cede425d.24b67a4034b452338ea55814beb63dfc",
+     "id": "c37009b0.24b67a4034b452338ea55814beb63dfc",
      "masks": [
       [
        "Rust",
@@ -1831,7 +1831,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cede425d.9d3c6686d4a85adf8b34788eb5888756",
+     "id": "c37009b0.9d3c6686d4a85adf8b34788eb5888756",
      "masks": [
       [
        "Chips",
@@ -1899,7 +1899,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cede425d.ef1dbfde399251e48b6301ed98c82271",
+     "id": "c37009b0.ef1dbfde399251e48b6301ed98c82271",
      "masks": [
       [
        "Abrasion Mask V2",
@@ -1967,7 +1967,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "cede425d.5739119c68125d73bdba8bb8f4c7c9ed",
+     "id": "c37009b0.5739119c68125d73bdba8bb8f4c7c9ed",
      "masks": [
       [
        "Cavity Dirt",
@@ -2096,7 +2096,7 @@
      ]
     }
    },
-   "digest": "82c17b5bc78c2ca788446300c432887bb7704e8daa9943fb7aa56e4e25c1c8ca",
+   "digest": "c0531cddd1c4bb4e3fcd23ae5f9c19da2b3c677255626efea5081f74dc1be84e",
    "export": [
     {
      "mean": [
@@ -2217,7 +2217,7 @@
       ]
      ],
      "group": "ISOLATED",
-     "id": "9afba3d77d7a4ef8b9b7bfb5c216d769",
+     "id": "0112b439e4b64f839ed9760e6ebbd246",
      "masks": [],
      "name": "Panel Base",
      "opacity": 1.0,
