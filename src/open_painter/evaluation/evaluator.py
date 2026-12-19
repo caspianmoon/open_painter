@@ -19,6 +19,7 @@ class LayerEvaluator:
     def __init__(self, scene):
         self.scene = scene
         self.geometry_cache = RasterCache()
+        self.progress = {}   # channel -> finished share of its rows
 
     def evaluate_texture_set(self, texture_set_id: str, force=False):
         from . import cache as scheduler
@@ -118,9 +119,7 @@ class LayerEvaluator:
                 low, high = expand(region[2], region[3], halo, n)
                 region = (*region[:2], low, high, *region[4:])
         if region is None:
-            result = np.empty((n, n, 4), dtype=np.float32)
-            metrics.count("output_buffer_allocated_bytes", result.nbytes)
-            metrics.gauge("output_buffer_bytes", result.nbytes)
+            result = None
             low, high, cache = 0, n, {}
         else:
             # Unchanged rows retain their last authoritative composite. A paint
@@ -140,6 +139,13 @@ class LayerEvaluator:
         cache = ImageSnapshots(self.geometry_cache, serial, cache)
         composer = Composer(ts, channel, n, cache, self.geometry_cache)
         children, channel_properties, components = composer.children, composer.props, composer.components
+        whole = result is None
+        if whole:
+            # Only the channel's own components, widened to RGBA when the image is written. Channels
+            # evaluated side by side hold these buffers together: 64 MiB for a scalar one at 4K, not 256.
+            result = np.empty((n, n, components), dtype=np.float32)
+            metrics.count("output_buffer_allocated_bytes", result.nbytes)
+            metrics.gauge("output_buffer_bytes", result.nbytes)
 
         def visible_work(parent_id, ancestry):
             for layer in children.get(parent_id, ()):
@@ -200,8 +206,12 @@ class LayerEvaluator:
                     vectors, lengths, out=np.zeros_like(vectors), where=lengths > 1e-8
                 )
                 rgb = vectors * 0.5 + 0.5
-            result[y0:y1, :, :3] = np.clip(rgb, 0, 1)
-            result[y0:y1, :, 3] = 1
+            if whole:
+                result[y0:y1] = np.clip(rgb, 0, 1)
+            else:
+                result[y0:y1, :, :3] = np.clip(rgb, 0, 1)
+                result[y0:y1, :, 3] = 1
+            self.progress[channel] = (y1 - low) / (high - low)
             if slices.ready(perf_counter()-step_started):
                 yield
             if author.edit_serial != serial:
@@ -209,6 +219,11 @@ class LayerEvaluator:
         if author.edit_serial != serial:
             # Main-thread edits between yields cannot publish an older raster.
             return None
+        if whole:
+            own, result = result, np.empty((n, n, 4), dtype=np.float32)
+            result[..., :3] = own
+            result[..., 3] = 1
+            del own
         if preview_resolution is not None:
             from .preview_policy import publish
             return publish(self.scene, author, channel, n, serial, result)

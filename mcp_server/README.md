@@ -15,11 +15,28 @@ live in the Blender add-on. The server exposes no asset route or rendering fallb
   one waiting poll and one in-flight job. The relay discards disconnected requests
   and replies with no matching job. A timeout has an unknown local outcome. Avoid
   automatic retries for creation.
-- The add-on independently validates recipes, pins permission to the active scene
-  and set, and hands scene writes to an undoable main-thread Blender operator.
-  Errors returned over the network exclude Blender exception details.
+- The add-on validates every request again, pins permission to the paired scene and the
+  sets the session may edit, and hands scene writes to an undoable main-thread Blender
+  operator. Errors returned over the network exclude Blender exception details.
+- Work that takes longer than 45 seconds answers with `status: Running`. The client
+  follows it with `job_status`, which returns the progress and then the result.
+- A picture is an MCP image block. A device can send a large reply only while a request
+  of its own client is waiting for one.
 - The relay holds only transient routing state in one process. Keep one worker and
   one replica. Do not log authorization headers or request bodies.
+
+## The tool table
+
+`src/open_painter/studio/contract.py` defines every tool once. The relay serves a copy,
+`mcp_server/tools.json`, and reads it at start. After changing the contract, write the
+copy again and restart the relay. `test_mcp.py` fails when the two differ.
+
+```sh
+.venv/bin/python mcp_server/stage.py --schema
+```
+
+Deploy the relay before you release an add-on with new tools. Until then clients see
+only the old table.
 
 ## Local verification
 
@@ -39,11 +56,13 @@ In a second terminal, run the official client against the loopback relay.
 ```sh
 .venv/bin/python mcp_server/smoke.py http://127.0.0.1:8000
 python3 scripts/run_selected_tests.py "$PWD/mcp_server/check_blender.py"
+python3 scripts/run_selected_tests.py mcp_mesh_tools.py
 ```
 
 The optional live test pairs a disposable isolated Blender session with the
 official endpoint and creates an editable material under `.blender-test`.
-It enables networking for that process only. Set `OP_MCP_TEST_ZIP` to the absolute
+It enables networking for that process only. Set `OPEN_PAINTER_RELAY` to
+`http://127.0.0.1:8000` to use the loopback relay instead. Set `OP_MCP_TEST_ZIP` to the absolute
 path of a trusted package to test its contents instead of the source tree.
 
 ```sh

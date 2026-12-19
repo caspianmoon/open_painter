@@ -1,5 +1,24 @@
 # Changes
 
+## Unreleased
+
+- **Texture a whole model over MCP.** A paired assistant can now create texture sets, name
+  the parts of a mesh, bake, edit every kind of layer, mask, filter and decal, paint strokes
+  on the surface, run the aging simulation, render the model and export the maps. Scene setup
+  and sharing previews are separate permissions, off by default. See the
+  [assistant guide](docs/mcp.md).
+- Decals can be solid on glass and can emit light.
+- Decal artwork drawn over MCP is sized to the faces it lands on, so lettering stays clean at 4K
+  on small signs and large panels alike.
+- A 4K export keeps its finished maps when the layers use scene references that an editable
+  material file cannot carry, and says so. It also warns when baked maps are smaller than the
+  export, which puts stray wear and occlusion on thin parts.
+- **4K exports of deep stacks fit in memory.** Channels evaluated on the CPU for an assistant
+  share their noise, maps and masks, with identical pixels. Masks that select whole faces keep one
+  shared triangle map and a small table each, where every mask had its own raster (64 MiB at 4K).
+  Scalar channels hold a quarter of the working memory, and stroke edges are padded only
+  around the stroke.
+
 ## 0.16.0 — Material Workshop and local MCP
 
 - Preview and save procedural PBR textures inside Blender. Start with six finishes, add

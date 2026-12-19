@@ -1,10 +1,21 @@
 """Small bounded JSONL protocol shared by Blender and its local companion."""
 
 import json
+import re
 
 VERSION = 1
 MAX_MESSAGE = 4 * 1024 * 1024
 MAX_BUFFER = MAX_MESSAGE * 2
+
+
+RELAY = "mcp.openpainter.dev"
+
+
+def relay(environment):
+    """(uses TLS, host) of the MCP relay. Only a relay on this computer may replace the official one."""
+    local = environment.get("OPEN_PAINTER_RELAY", "")
+    found = re.fullmatch(r"http://((?:127\.0\.0\.1|localhost):[0-9]{2,5})/?", local)
+    return (False, found.group(1)) if found else (True, RELAY)
 
 
 def encode(message):

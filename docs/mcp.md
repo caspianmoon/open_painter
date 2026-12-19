@@ -1,8 +1,10 @@
 # Material Workshop and MCP
 
 Material Workshop runs inside the Open Painter add-on for Blender 5.2 or later.
-You can use it offline. To let an AI assistant work with the same tools, connect
-the add-on to the [Open Painter relay](https://mcp.openpainter.dev/).
+You can use it offline. To let an AI assistant work in your scene, connect the
+add-on to the [Open Painter relay](https://mcp.openpainter.dev/). A paired assistant
+can texture a whole model: set up texture sets, name parts, bake, build and paint
+the layer stack, look at renders of its work and export the maps.
 
 ## Work locally
 
@@ -27,9 +29,16 @@ have baked AO and curvature and want wear to follow the model.
 ## Pair an assistant
 
 1. In Blender, enable **Preferences › System › Allow Online Access** if it is disabled.
-2. Open **Assistant › Material Workshop**. By default the assistant can create local
-   files and previews only. To let it append layers, select the intended texture set
-   and check **Allow edits to this set** before connecting.
+2. Open **Assistant › Material Workshop** and choose what the assistant may do before
+   you connect. Every option is off by default, and off again for the next session.
+
+   | Option | Lets the assistant |
+   | --- | --- |
+   | (none) | Create swatch files and previews on your computer. |
+   | **Allow edits to this set** | Change the layers, masks and decals of the selected texture set. |
+   | **Allow scene setup** | Also create texture sets on your meshes, name their parts, bake maps and add geometry effects. |
+   | **Share previews** | See the pictures it renders. When off, they stay on your computer. |
+
 3. Choose **Connect MCP**. Once connected, use **Copy Token** for a client with
    bearer authentication, or **Copy Config** for one that accepts a JSON server
    entry with HTTP headers. Treat this credential like a password. Keep it out of
@@ -45,13 +54,58 @@ If the client accepts a custom header, use `Authorization` with the value
 `Bearer YOUR_SESSION_TOKEN`. Clients without support for bearer tokens or
 custom HTTP headers cannot pair directly. The endpoint alone allows discovery.
 
-5. Keep Blender open. Ask the assistant to call `connection_status`. Check
-   `connected` and, for layer edits, `can_apply`.
-6. Choose **Disconnect** when finished. Pairing ends on disconnect, file load,
-   add-on shutdown or after two hours. Each new connection uses a new token.
-   A session accepts up to 32 texture creations or 512 total requests.
+5. Keep Blender open. Ask the assistant to call `connection_status`. It reports what
+   you allowed and any job in progress.
+6. Choose **Disconnect** when finished. Pairing also ends when you load a file or
+   close the add-on, after two hours without a request and after eight hours in all.
+   Each new connection uses a new token. A session accepts up to 96 renders, exports
+   and swatches, and 2000 requests.
 
-## Direct a material
+## Texture a model
+
+> Texture the kiosk in this scene: teal enamel over steel with cream walls, hazard
+> posts and worn edges. List its parts first and name them by what they are made of.
+> Work at 1K, show me the front and the back, then export at 4K.
+
+The model needs a UV map. Turn on **Allow scene setup** and **Share previews**.
+An assistant usually works in this order.
+
+| Step | Tools |
+| --- | --- |
+| Look at the scene | `inspect_scene`, `list_parts`, `render_view` |
+| Set up | `create_texture_set`, `tag_parts`, `bake_maps` |
+| Learn the fields | `describe_fields`, `search_library` |
+| Build | `edit_stack`, `author_material`, `age_material`, `run_action` |
+| Paint | `paint_strokes` |
+| Check | `render_view`, `get_material`, `undo_change` |
+| Deliver | `configure_texture_set`, `export_textures` |
+
+- **Parts.** `list_parts` numbers every connected shell of a mesh and reports where it
+  sits and how big it is. `tag_parts` names groups of them. Each tag becomes a face
+  attribute `op_tag_<name>` that a mask can read, so one texture set can hold paint,
+  rubber, steel and glass without changing its geometry or UVs.
+- **Layers.** `edit_stack` reaches every layer type, channel, mask, filter, text and
+  decal. Decal artwork is drawn from text, rectangles, ellipses and polygons, at the
+  density of the model's texels at 4K. `opacity` makes a decal solid on clear glass, and
+  `glow` makes it emit light, as on a screen.
+  The operations of one call apply together or not at all.
+- **Paint.** `paint_strokes` follows the surface and stores editable vector strokes. It
+  names every stroke that misses the surface and then paints none of them.
+- **Pictures.** `render_view` renders the model from any side. Its `map` option shows one
+  finished channel flat in UV space, `baked` one baked map and `mask_layer` where one
+  layer applies.
+- **Deep stacks and 4K.** `configure_texture_set` picks the evaluator. `LIVE` draws the
+  stack on the GPU and suits most work. `CPU` is slower and needs far less memory. Use it
+  for stacks of about a hundred layers and for 4096 px and up.
+- **Bake size.** Bake at the size you will export, then lower the working size again. Thin
+  parts cover only a few texels and pick up their neighbours in a coarser bake.
+- **Long work.** Bakes, exports and renders run as jobs while Blender stays responsive.
+  The assistant follows them with `job_status`.
+- **Safety.** An assistant can edit the set you selected and the sets it creates. It cannot
+  change your own painted or locked layers. Every change is one Blender undo step, and
+  `undo_change` reverts the session's last one.
+
+## Direct a swatch material
 
 > List the Open Painter presets. Preview the indigo kintsugi recipe with thinner
 > gold seams. I will review it in Blender. Keep the seed, then save it at 1K and
@@ -59,7 +113,7 @@ custom HTTP headers cannot pair directly. The endpoint alone allows discovery.
 
 | Tool | Result |
 | --- | --- |
-| `connection_status` | Reports whether Blender is listening and whether layer edits are permitted. |
+| `connection_status` | Reports whether Blender is listening, what you allowed and any running job. |
 | `list_materials` | Returns the local substrate list and six complete starter recipes. |
 | `simulate_aging` | Calculates the finish's condition and wear in Blender. |
 | `preview_texture` | Shows a lit 256 px tile in the Workshop. |
@@ -126,10 +180,17 @@ argument. This example runs with the default file-only permission.
 
 ## What leaves the computer
 
-Blender initiates an outbound HTTPS connection. The online relay passes recipes,
-tool names, the built-in catalog and result metadata, including relative output
-names and numerical aging results. The add-on keeps meshes, pixels, project files,
-EXR masks and absolute paths local. The client receives no image or download URL.
+Blender initiates an outbound HTTPS connection. The relay passes tool names, their
+arguments and their results, and stores none of them. What the results contain
+depends on what you allowed:
+
+- **Always:** recipes, the built-in catalog, numerical aging results and output names
+  relative to your Open Painter folder.
+- **With set edits or scene setup:** names, sizes and positions of objects and parts, material slot
+  and texture set names, and the layer stack of the edited set.
+- **With Share previews:** the JPEG renders the assistant asks for.
+
+Mesh data, texture files, project files and absolute paths stay on your computer.
 Only pair clients you trust. A holder of the session token can perform the enabled
 actions until the session ends. The add-on accepts no remote scripts or file paths.
 

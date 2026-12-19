@@ -102,7 +102,7 @@ records.record(scene.open_painter, ts, marks, samples, SimpleNamespace(
     blend='PAINT', base_color=(1, 0, 0, 1), roughness=.9, metallic=0., height=.5, ao=1., emission=(0, 0, 0, 1),
     opacity_value=1., normal=(.5, .5, 1, 1), channels={'ROUGHNESS'}))
 bpy.context.view_layer.update()
-with patch.object(mesh_masks, 'raster', wraps=mesh_masks.raster) as mesh_raster, \
+with patch.object(mesh_masks, 'coverage', wraps=mesh_masks.coverage) as mesh_raster, \
         patch.object(stroke_raster, '_rasterise', wraps=stroke_raster._rasterise) as stroke_rasterise:
     LayerEvaluator(scene).evaluate_channel(ts.id, 'ROUGHNESS')
 assert mesh_raster.call_count == 1, ('Mesh mask rebuilt for each strip', mesh_raster.call_count)

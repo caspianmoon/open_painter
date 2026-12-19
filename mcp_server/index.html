@@ -47,7 +47,7 @@ footer{font-size:13px;border-top:1px solid var(--line);padding:22px 0 42px;flex-
 <section>
 <div class="label">Open Painter MCP</div>
 <h1>Direct your materials<br>in Blender.</h1>
-<p>Connect an AI assistant to Open Painter. Your computer builds the layers and saves the textures. Your meshes and pixels stay on your machine.</p>
+<p>Connect an AI assistant to Open Painter and have it texture your model: name the parts, bake, layer, paint and export. Your computer does the work and keeps your meshes and texture files.</p>
 <h2>Streamable HTTP endpoint</h2>
 <div class="endpoints"><code id="endpoint">{{origin}}/mcp</code><button id="copy">Copy</button></div>
 <details><summary>Client configuration</summary>
@@ -64,19 +64,19 @@ footer{font-size:13px;border-top:1px solid var(--line);padding:22px 0 42px;flex-
 Keep your session token in your client's connection settings. Never paste it into a prompt.
 </details>
 <h2>Try a prompt</h2>
-<blockquote>Show me the local kintsugi preset with finer gold seams on indigo ceramic. Preview it in Blender, then save the maps and editable material.</blockquote>
+<blockquote>Texture the kiosk in this scene in teal enamel over steel, with cream walls and worn edges. Name its parts first, work at 1K and show me the front and back before you export at 4K.</blockquote>
 </section>
 <figure>
 <h2>Pair your local add-on</h2>
 <ol>
 <li><strong>Open the workshop</strong><p>In an MCP-enabled build of Open Painter, open the Assistant sidebar and expand Material Workshop.</p></li>
-<li><strong>Connect this session</strong><p>Allow online access in Blender. To permit layer edits, choose a texture set and enable edits. Click Connect MCP, then Copy Token.</p></li>
+<li><strong>Connect this session</strong><p>Allow online access in Blender. Choose what the assistant may do: edit one texture set, set up the scene, see its previews. Click Connect MCP, then Copy Token.</p></li>
 <li><strong>Set up your AI client</strong><p>Add the endpoint and set the bearer token. Ask the assistant to run <code>connection_status</code>.</p></li>
-<li><strong>Work locally</strong><p>See the preview in Blender and click Open Output for the files. Disconnect to revoke access. Each session lasts up to two hours.</p></li>
+<li><strong>Work locally</strong><p>See the layers change in Blender and click Open Output for the files. Disconnect to revoke access. A session ends after two idle hours.</p></li>
 </ol>
 </figure>
 </main>
-<footer><span>Open Painter · Session relay</span><span>Only recipes, catalog information and result metadata pass through this service.</span></footer>
+<footer><span>Open Painter · Session relay</span><span>Requests, scene and layer descriptions and the previews you share pass through this service. Nothing is stored.</span></footer>
 <script>
 const button=document.getElementById('copy')
 button.onclick=async()=>{

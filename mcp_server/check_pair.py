@@ -1,4 +1,4 @@
-"""Opt-in live test. Pair an isolated Blender process with the official relay."""
+"""Opt-in live test. Pair an isolated Blender process with the official or OPEN_PAINTER_RELAY relay."""
 
 import asyncio
 import os
@@ -10,7 +10,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-ENDPOINT = "https://mcp.openpainter.dev/mcp"
+RELAY = os.getenv("OPEN_PAINTER_RELAY", "https://mcp.openpainter.dev").rstrip("/")
+ENDPOINT = RELAY + "/mcp"
 
 
 async def client():
@@ -52,6 +53,7 @@ def inside():
     import open_painter
     from open_painter.core import texture_set_manager as sets
     from open_painter.studio import bridge, workshop
+    from open_painter.studio.session import Session
 
     open_painter.register()
     scene = bpy.context.scene
@@ -61,18 +63,18 @@ def inside():
     process = None
     try:
         bridge.connect(bpy.context, True)
-        key = bridge.authorized
-        bridge.authorized = None
+        paired = bridge.session
+        bridge.session = None
         job = {
             "id": "a" * 32,
             "tool": "create_texture",
             "args": {"recipe": {"material": "COPPER"}, "apply_to_set": True},
         }
         assert "error" in bridge.dispatch(job) and not ts.layers
-        bridge.authorized = (scene.session_uid, "other-set")
+        bridge.session = Session(bpy.context, ["SET"], "other-set")
         job["id"] = "b" * 32
         assert "error" in bridge.dispatch(job) and not ts.layers
-        bridge.authorized = key
+        bridge.session = paired
         assert "error" in bridge.dispatch(job) and not ts.layers
         deadline = time.monotonic() + 30
         while not bridge.label.startswith("Connected"):
@@ -98,7 +100,7 @@ def inside():
         with ZipFile(workshop.latest / "surface.openpaintmaterial") as z:
             assert z.testzip() is None
         bridge.disconnect()
-        assert bridge.authorized is None and bridge.connection is None
+        assert bridge.session is None and bridge.connection is None
         assert not bridge.token and not bpy.app.timers.is_registered(bridge.tick)
         print("LOCAL_ADDON_PASS", workshop.latest, flush=True)
     finally:

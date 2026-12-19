@@ -63,7 +63,13 @@ def cube(name, size, uv_box, subdivisions=0):
 
 
 def cpu_mask(ts, mask, n):
-    return mesh_masks.raster(ts, mask, n)
+    """The full raster; the form the evaluator keeps must give the same rows, bit for bit."""
+    full = mesh_masks.raster(ts, mask, n)
+    kept = mesh_masks.evaluate(ts, mask, n, 0, n, {})
+    assert kept.dtype == full.dtype and np.array_equal(kept, full), mask.mesh.kind
+    middle = mesh_masks.evaluate(ts, mask, n, n // 4, n // 2, {})
+    assert np.array_equal(middle, full[n // 4:n // 2]), mask.mesh.kind
+    return full
 
 
 def coverage_of(ts, mask, obj, n):
@@ -303,6 +309,22 @@ LayerEvaluator(scene).evaluate_texture_set(ts.id)
 assert [key for key in for_texture_set(scene, ts) if key[0] == mesh_masks.CACHE] != cached, 'the raster cache kept the old island'
 assert abs(output_red(screw_a) - rust_red) < .05, (output_red(screw_a), rust_red)
 shift_uvs(screw_a, .35)
+# Whole-face selections share one triangle map. Meshes that share texels cannot: the faces a mask
+# leaves out do not cover the ones it selects.
+store = {}
+for obj in (screw_a, screw_b, body):
+    mask_of().mesh.object = obj
+    cpu_mask(ts, mask_of(), 256)
+    mesh_masks.evaluate(ts, mask_of(), 256, 0, 64, store)
+owners = [value[0] for value in store.values()]
+assert len(owners) == 3 and all(owner is owners[0] for owner in owners)
+shift_uvs(screw_b, .6)
+for obj in (screw_a, screw_b):
+    mask_of().mesh.object = obj
+    assert isinstance(mesh_masks.coverage(ts, mask_of(), 256), np.ndarray)
+    assert cpu_mask(ts, mask_of(), 256).sum() > 100
+shift_uvs(screw_b, -.6)
+mask_of().mesh.object = screw_a
 unwrapped = mesh_masks.signature(ts, mask_of())
 bevel = screw_a.modifiers.new('Bevel', 'BEVEL')
 assert mesh_masks.signature(ts, mask_of()) != unwrapped, 'a modifier edit must re-identify the raster'

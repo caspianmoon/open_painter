@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -9,36 +10,52 @@ import time
 import bpy
 from bpy.app.handlers import persistent
 
+from ..ai.protocol import relay
 from ..ai.session import redraw
 from ..ai.transport import Connection
-from . import workshop
+from . import tools, workshop
+from .session import Session
 
-ENDPOINT = "https://mcp.openpainter.dev/mcp"
+IDLE = 2 * 3600
+LIFETIME = 8 * 3600
+MAX_REQUESTS = 2000
+MAX_FILES = 96
+# Tools that write new files each time.
+WRITERS = ("create_texture", "export_textures", "render_view")
 connection = None
 token = ""
-authorized = None
+session = None
 label = "Disconnected"
-expires = 0
+expires = ends = 0
 received = set()
-creations = 0
+written = 0
 pending = None
 answer = None
+SLICE = 0.04  # seconds of job work per tick
+job = None  # (request id, tool name, generator) of the job in progress
 
 
-def connect(context, allow_edits=False):
-    global connection, token, authorized, expires, label
+def endpoint():
+    secure, host = relay(os.environ)
+    return f"{'https' if secure else 'http'}://{host}/mcp"
+
+
+def connect(context, allow_edits=False, allow_setup=False, share_previews=False):
+    global connection, token, session, expires, ends, label
     if not bpy.app.online_access:
         raise ValueError("Enable Allow Online Access in Blender preferences first.")
     if connection:
         raise ValueError("A session is already connected.")
     target = workshop.target_id(context) if allow_edits else None
-    if allow_edits and not target:
+    if allow_edits and not target and not allow_setup:
         raise ValueError("Choose a texture set before allowing layer edits.")
     device = "opd_" + secrets.token_hex(32)
     connection = Connection("", workshop.OUTPUT, mcp=True)
     token = "opm_" + hashlib.sha256(device.encode()).hexdigest()
-    authorized = target
-    expires = time.monotonic() + 7200
+    # Scene setup makes new sets, which would be no use without editing them.
+    grants = {"SET": allow_edits or allow_setup, "SCENE": allow_setup, "VIEWS": share_previews}
+    session = Session(context, [k for k, on in grants.items() if on], target[1] if target else None)
+    expires, ends = time.monotonic() + IDLE, time.monotonic() + LIFETIME
     label = "Connecting…"
     connection.send({"device": device})
     bpy.app.timers.register(tick, first_interval=0.1)
@@ -48,7 +65,10 @@ def config():
     return json.dumps(
         {
             "mcpServers": {
-                "openpainter": {"url": ENDPOINT, "headers": {"Authorization": "Bearer " + token}}
+                "openpainter": {
+                    "url": endpoint(),
+                    "headers": {"Authorization": "Bearer " + token},
+                }
             }
         },
         indent=2,
@@ -56,97 +76,191 @@ def config():
 
 
 def disconnect(message="Disconnected", timer=False):
-    global connection, token, authorized, label, creations, pending, answer
+    global connection, token, session, label, written, pending, answer, job
     if not timer and bpy.app.timers.is_registered(tick):
         bpy.app.timers.unregister(tick)
+    if job:
+        _, _, steps = job
+        job = None
+        steps.close()
     if connection:
         connection.close()
     connection = None
     token = ""
-    authorized = None
+    session = None
     pending = answer = None
-    creations = 0
+    written = 0
     received.clear()
     label = message
 
 
 class OP_OT_workshop_commit(bpy.types.Operator):
     bl_idname = "open_painter.workshop_commit"
-    bl_label = "Append Paired Material"
+    bl_label = "Paired Assistant Change"
     bl_options = {"UNDO", "INTERNAL"}
 
     def execute(self, context):
         global answer
-        if pending is None or not authorized:
+        if pending is None or session is None:
             return {"CANCELLED"}
-        answer = workshop.run(context, "create_texture", pending, authorized)
+        try:
+            answer = tools.start(session, context, *pending)
+        except Exception as error:
+            # Reported by dispatch. A cancelled operator leaves no undo step.
+            answer = error
+            return {"CANCELLED"}
         return {"FINISHED"}
 
 
-def dispatch(job):
-    global pending, answer, creations
-    if not re.fullmatch("[0-9a-f]{32}", job.get("id", "")) or job["id"] in received:
-        return {"error": "Invalid or duplicate job."}
-    if len(received) >= 512:
+def committed(name, args):
+    """Run one edit as a single undo step for the artist."""
+    global pending, answer
+    pending, answer = (name, args), None
+    try:
+        bpy.ops.open_painter.workshop_commit()
+        if isinstance(answer, Exception):
+            raise answer
+        if answer is None:
+            raise ValueError("Blender could not run this now.")
+        return answer
+    finally:
+        pending = answer = None
+
+
+def failed(name, error):
+    workshop.status = str(error)[:180]
+    if name in tools.RECIPE_TOOLS:
+        # Keep OS paths, exception details and scene data inside Blender.
+        return {
+            "error": "Open Painter rejected the request. Check recipe values and Blender's Workshop panel."
+        }
+    if isinstance(error, ValueError):
+        return {"error": tools.message(error)}
+    return {"error": "Open Painter could not finish this. Details are in Blender's Workshop panel."}
+
+
+def dispatch(request):
+    """The result of a request, or None when it continues as a job."""
+    global written, job, expires
+    if session is None or not re.fullmatch("[0-9a-f]{32}", request.get("id", "")):
+        return {"error": "Invalid job."}
+    if request["id"] in received:
+        return {"error": "Duplicate job."}
+    if len(received) >= MAX_REQUESTS:
         return {"error": "Session request limit reached. Reconnect in Blender."}
-    received.add(job["id"])
-    name, args = job.get("tool"), job.get("args")
-    if name == "create_texture":
-        if creations >= 32:
-            return {"error": "Local file limit reached. Reconnect in Blender to continue."}
-        if isinstance(args, dict) and args.get("apply_to_set") is True:
-            if not authorized or authorized != workshop.target_id(bpy.context):
-                return {"error": "Enable layer edits and select the authorized texture set."}
-            try:
-                pending = args
-                answer = None
-                if "FINISHED" not in bpy.ops.open_painter.workshop_commit():
-                    raise ValueError("Could not apply material")
-                creations += 1
-                return answer
-            finally:
-                pending = answer = None
-    result = workshop.run(bpy.context, name, args, authorized)
-    if name == "create_texture":
-        creations += 1
+    if job:
+        return {"error": "Blender is still working on another request. Call job_status."}
+    received.add(request["id"])
+    expires = time.monotonic() + IDLE
+    name, args = request.get("tool"), request.get("args")
+    if name not in tools.TOOLS or type(args) is not dict:
+        return {"error": "Unsupported request."}
+    if name in WRITERS and written >= MAX_FILES:
+        return {"error": "Local file limit reached. Reconnect in Blender to continue."}
+    applies = name == "create_texture" and args.get("apply_to_set") is True
+    if applies and (
+        not session.allows("SET")
+        or workshop.target_id(bpy.context) != (session.scene, session.current)
+    ):
+        return {"error": "Enable layer edits and select the authorized texture set."}
+    try:
+        if name in tools.EDITS or applies:
+            result = committed(name, args)
+        else:
+            result = tools.start(session, bpy.context, name, args)
+    except Exception as error:
+        return failed(name, error)
+    if name in WRITERS:
+        written += 1
+    if tools.is_job(result):
+        job = (request["id"], name, result)
+        workshop.status = "Working: " + name.replace("_", " ")
+        return None
     return result
+
+
+def reply(identifier, **message):
+    try:
+        connection.send(dict(id=identifier, **message))
+    except ValueError:
+        connection.send(
+            {
+                "id": identifier,
+                "result": {"error": "The result is too large. Ask for less at once."},
+            }
+        )
+
+
+def advance():
+    """A short slice of the running job.
+
+    It stops when the job names a new stage: that stage may block for a while, so its name has
+    to reach the companion first.
+    """
+    global job
+    identifier, name, steps = job
+    until = time.monotonic() + SLICE
+    try:
+        while True:
+            progress = str(next(steps))
+            if workshop.status != progress:
+                workshop.status = progress
+                reply(identifier, progress=progress)
+                return
+            if time.monotonic() >= until:
+                return
+    except StopIteration as done:
+        job = None
+        workshop.status = name.replace("_", " ").capitalize() + " finished"
+        if name == "bake_maps":
+            undo_step("Paired Bake")
+        reply(identifier, result=done.value)
+    except Exception as error:
+        job = None
+        reply(identifier, result=failed(name, error))
+
+
+def undo_step(message):
+    try:
+        bpy.ops.ed.undo_push(message=message)
+    except RuntimeError:
+        pass  # No undo stack in this context.
 
 
 def tick():
     global label
     if not connection:
         return None
-    if time.monotonic() >= expires or not bpy.app.online_access:
+    now = time.monotonic()
+    if now >= min(expires, ends) and not job or not bpy.app.online_access:
         disconnect("Session ended", timer=True)
         redraw()
         return None
     try:
-        for event in connection.poll():
+        events = connection.poll()
+        if job:
+            advance()
+            redraw()
+        for event in events:
             kind = event["event"]
             if kind == "ready":
                 label = "Connected · local rendering"
             elif kind == "reconnecting":
                 label = "Reconnecting…"
             elif kind == "request":
-                job = event["job"]
-                try:
-                    if time.monotonic() - event["arrived"] > 45:
-                        result = {"error": "Blender was busy. No changes were made."}
-                    else:
-                        result = dispatch(job)
-                except Exception as exc:
-                    # Keep OS paths, exception details and scene data inside Blender.
-                    workshop.status = str(exc)[:180]
-                    result = {
-                        "error": "Open Painter rejected the request. Check recipe values and Blender's Workshop panel."
-                    }
-                connection.send({"id": job["id"], "result": result})
+                request = event["job"]
+                if time.monotonic() - event["arrived"] > 40:
+                    result = {"error": "Blender was busy. No changes were made."}
+                else:
+                    result = dispatch(request)
+                if result is not None:
+                    reply(request["id"], result=result)
             redraw()
     except (ValueError, OSError, RuntimeError, KeyError, TypeError):
         disconnect("Session stopped. Reconnect to retry.", timer=True)
         redraw()
         return None
-    return 0.12
+    return 0.02 if job else 0.12
 
 
 @persistent

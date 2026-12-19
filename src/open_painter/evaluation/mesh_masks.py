@@ -10,6 +10,7 @@ scheduler's depsgraph tracking notices such changes (``dependencies``).
 """
 import hashlib
 import math
+import weakref
 import zlib
 
 import bpy
@@ -435,21 +436,77 @@ def _triangle_coverage(ts, mask, target):
 def raster(ts, mask, n):
     """Full (n, n) coverage of a mesh mask at the set's UV space."""
     from ..geometry.snapshots import targets
+    with targets(ts) as meshes:
+        return _draw(meshes, [_triangle_coverage(ts, mask, target) for target in meshes], n)
+
+
+def _draw(meshes, coverages, n):
     from ..geometry.raster_cache import sample
     result = np.zeros((n, n), np.float32)
-    with targets(ts) as meshes:
-        for target in meshes:
-            values = _triangle_coverage(ts, mask, target)
-            if not np.any(values):
-                continue
-            rows, cols, tri, weights = sample(target['uv'][target['tri_loops']], n)
-            if not len(rows):
-                continue
-            if values.ndim == 2:
-                result[rows, cols] = _interpolate(weights, values[tri])
-            else:
-                result[rows, cols] = values[tri]
+    for target, values in zip(meshes, coverages):
+        if not np.any(values):
+            continue
+        rows, cols, tri, weights = sample(target['uv'][target['tri_loops']], n)
+        if not len(rows):
+            continue
+        if values.ndim == 2:
+            result[rows, cols] = _interpolate(weights, values[tri])
+        else:
+            result[rows, cols] = values[tri]
     return result
+
+
+# The triangle under every texel, shared by all masks and running jobs that still hold it.
+_owners = weakref.WeakValueDictionary()
+
+
+def _owner_map(meshes, n):
+    """(n, n) int32 triangle indices counted over all meshes, -1 where no face lies.
+
+    None when two meshes share texels. There the faces a mask leaves out do not cover the ones it
+    selects, so one map cannot serve every mask.
+    """
+    from ..geometry.raster_cache import sample
+    triangles = [np.ascontiguousarray(target['uv'][target['tri_loops']], np.float32) for target in meshes]
+    digest = hashlib.sha256()
+    for uv in triangles:
+        digest.update(len(uv).to_bytes(8, 'little') + uv.tobytes())
+    key = (n, digest.digest())
+    owner = _owners.get(key)
+    if owner is None:
+        owner, first = np.full((n, n), -1, np.int32), 0
+        for uv in triangles:
+            rows, cols, tri, _ = sample(uv, n)
+            if np.any(owner[rows, cols] >= 0):
+                return None
+            owner[rows, cols] = tri + first
+            first += len(uv)
+        _owners[key] = owner
+    return owner
+
+
+def coverage(ts, mask, n):
+    """What ``evaluate`` keeps: (owner map, value per triangle) or, failing that, the full raster.
+
+    A selection of whole faces has one value per triangle. Its own raster would take 64 MiB at 4K
+    for every mask; a set that masks by part has dozens of them.
+    """
+    from ..geometry.snapshots import targets
+    with targets(ts) as meshes:
+        coverages = [_triangle_coverage(ts, mask, target) for target in meshes]
+        if all(values.ndim == 1 for values in coverages):
+            owner = _owner_map(meshes, n)
+            if owner is not None:
+                # The last entry answers for texels without a face: index -1.
+                return owner, np.concatenate([*coverages, np.zeros(1, np.float32)]).astype(np.float32)
+        return _draw(meshes, coverages, n)
+
+
+def _rows(values, y0, y1):
+    if isinstance(values, tuple):
+        owner, table = values
+        return table[owner[y0:y1]]
+    return values[y0:y1]
 
 
 def sampling_signature(ts, mask):
@@ -468,11 +525,11 @@ def evaluate(ts, mask, n, y0, y1, geometry_cache, cache=None):
     key = (CACHE, ts.id, mask.id, sampling_signature(ts, mask), n)
     store = geometry_cache if geometry_cache is not None else {}
     if cache is not None and key in cache:
-        return cache[key][y0:y1]
+        return _rows(cache[key], y0, y1)
     if key in store:
         values = store[key]
     else:
-        values = raster(ts, mask, n)
+        values = raster(ts, mask, n) if region else coverage(ts, mask, n)
         if region:
             from .uv_gutters import padded
             # Linear filtering at a UV chart edge must not blend a selected
@@ -488,4 +545,4 @@ def evaluate(ts, mask, n, y0, y1, geometry_cache, cache=None):
     # evict it between strips, so the job keeps its own reference.
     if cache is not None:
         cache[key] = values
-    return values[y0:y1]
+    return _rows(values, y0, y1)

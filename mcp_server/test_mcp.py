@@ -11,9 +11,10 @@ from unittest.mock import patch
 import numpy as np
 
 from open_painter.aging.materials import MATERIALS
+from open_painter.studio import contract
 from open_painter.studio.motifs import motif
 from open_painter.studio.presets import PRESETS
-from open_painter.studio.recipe import MASKS, SCHEMA, Recipe
+from open_painter.studio.recipe import MASKS, Recipe
 from open_painter.studio.render import render
 from open_painter.texture_engine.tiles import fields
 
@@ -22,8 +23,8 @@ from . import server, stage
 
 class Local(unittest.TestCase):
     def test_host_schema_and_allowlist(self):
-        self.assertEqual(json.loads(stage.manifest()), server.SCHEMA)
-        self.assertEqual(server.SCHEMA, SCHEMA)
+        self.assertEqual(json.loads(stage.manifest()), server.TOOLS)
+        self.assertEqual(set(server.TOOLS), set(contract.TOOLS))
         self.assertEqual(
             [f for f in stage.PUBLIC if f.endswith(".py")], ["__init__.py", "server.py"]
         )
@@ -110,6 +111,47 @@ class Local(unittest.TestCase):
                     self.assertTrue(x.min() >= 0 and x.max() <= 1)
 
 
+class Contract(unittest.TestCase):
+    def test_every_tool_is_documented_and_closed(self):
+        import jsonschema
+
+        for name, spec in contract.TOOLS.items():
+            with self.subTest(tool=name):
+                jsonschema.Draft202012Validator.check_schema(spec["inputSchema"])
+                self.assertIs(spec["inputSchema"]["additionalProperties"], False)
+                self.assertTrue(spec["description"].endswith("."))
+                self.assertIn(spec["grant"], ("", "ANY", "SET", "SCENE"))
+                self.assertFalse(spec["readOnly"] and spec["destructive"])
+                # What a tool needs is the add-on's business, not the public table's.
+                self.assertNotIn("grant", server.TOOLS[name])
+        for name, spec in contract.OPERATIONS.items():
+            jsonschema.Draft202012Validator.check_schema(spec)
+            self.assertEqual(spec["properties"]["op"]["enum"], [name])
+
+    def test_addon_checks_arguments_itself(self):
+        spec = contract.TOOLS["render_view"]["inputSchema"]
+        filled = contract.check({"width": 512}, spec)
+        self.assertEqual((filled["view"], filled["width"]), ("FRONT_RIGHT", 512))
+        for wrong in (
+            {"width": 99999},
+            {"width": True},
+            {"width": 512.5},
+            {"view": "UNDER"},
+            {"path": "/etc"},
+            {"location": [0, 1]},
+            {"location": [0, 1, float("nan")]},
+            {"hide": ["a" * 200]},
+        ):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                contract.check(wrong, spec)
+        tags = contract.TOOLS["tag_parts"]["inputSchema"]
+        rules = [{"object": "*"}]
+        contract.check({"tags": [{"name": "trim_2", "rules": rules}]}, tags)
+        for name in ("Trim", "a b", "../x", ""):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                contract.check({"tags": [{"name": name, "rules": rules}]}, tags)
+
+
 class Device:
     async def is_disconnected(self):
         return False
@@ -154,3 +196,97 @@ class Isolation(unittest.IsolatedAsyncioTestCase):
             await relay.poll("user", dict(hello=True, id=job["id"], result={"ok": 1}), Device())
             with self.assertRaisesRegex(ValueError, "listening"):
                 await relay.call("user", "create_texture", {})
+
+    async def test_picture_becomes_image_content(self):
+        answer = {"status": "Rendered", "image": {"mime": "image/jpeg", "data": "QUJD"}}
+        blocks, structured = server.content(answer)
+        self.assertEqual([block.type for block in blocks], ["image", "text"])
+        self.assertEqual(structured, {"status": "Rendered"})
+        self.assertNotIn("QUJD", blocks[1].text)
+        self.assertEqual(server.content({"status": "ok"}), {"status": "ok"})
+        for picture in (
+            {"mime": "text/html", "data": "QUJD"},
+            {"mime": "image/png", "data": "<b>"},
+            "x",
+        ):
+            with self.assertRaises(ValueError):
+                server.content({"image": picture})
+
+
+class Pipe:
+    """Blender's side of the companion, scripted: (after this many waits, message)."""
+
+    def __init__(self, *script):
+        self.script, self.sent, self.inbox, self.waits = list(script), [], [], 0
+
+    def emit(self, **message):
+        self.sent.append(message)
+
+    def pump(self, timeout=0.0):
+        self.waits += bool(timeout)
+        while self.script and self.script[0][0] <= self.waits:
+            self.inbox.append(self.script.pop(0)[1])
+
+    def take(self):
+        messages, self.inbox = self.inbox, []
+        return messages
+
+
+class Companion(unittest.TestCase):
+    """The helper process answers for Blender while its main thread is busy."""
+
+    def desk(self, *script, hold=0.0):
+        folder = str(Path(contract.__file__).parents[1] / "ai")
+        sys.path.insert(0, folder)
+        try:
+            import mcp_companion
+        finally:
+            sys.path.remove(folder)
+        self.companion = mcp_companion
+        pipe = Pipe(*script)
+        return mcp_companion.Desk(pipe, hold), pipe
+
+    def test_quick_request_returns_directly(self):
+        desk, pipe = self.desk((1, {"id": "a", "result": {"status": "ok"}}), hold=5)
+        self.assertEqual(desk.handle({"id": "a", "tool": "edit_stack"}), {"status": "ok"})
+        self.assertEqual(len(pipe.sent), 1)
+        self.assertEqual(desk.status()["status"], "Idle")
+
+    def test_long_request_becomes_a_job(self):
+        desk, pipe = self.desk()
+        self.assertEqual(desk.handle({"id": "a", "tool": "bake_maps"})["status"], "Running")
+        pipe.inbox.append({"id": "a", "progress": "Baking ao (1 of 2)"})
+        self.assertEqual(
+            desk.handle({"id": "b", "tool": "job_status"})["progress"], "Baking ao (1 of 2)"
+        )
+        busy = desk.handle({"id": "c", "tool": "edit_stack"})
+        self.assertIn("Baking ao", busy["error"])
+        self.assertTrue(desk.handle({"id": "d", "tool": "connection_status"})["connected"])
+        self.assertEqual(len(pipe.sent), 1)  # nothing else reached Blender
+        pipe.inbox.append({"id": "other", "result": {"status": "wrong"}})
+        self.assertEqual(desk.handle({"id": "e", "tool": "job_status"})["status"], "Running")
+        pipe.inbox.append({"id": "a", "result": {"status": "Baked"}})
+        for _ in range(2):  # a lost answer can be read again
+            done = desk.handle({"id": "f", "tool": "job_status"})
+            self.assertEqual(done, {"tool": "bake_maps", "status": "Baked"})
+        self.assertEqual(desk.handle({"id": "g", "tool": "edit_stack"})["status"], "Running")
+        self.assertEqual(len(pipe.sent), 2)
+
+    def test_oversized_result_and_relay_override(self):
+        self.desk()
+        body = self.companion.packed("a", {"data": "x" * self.companion.MAX_REPLY})
+        self.assertIn("too large", json.loads(body)["result"]["error"])
+        self.assertLess(self.companion.MAX_REPLY, server.MAX_REPLY)
+        relay = self.companion.relay
+        official = (True, "mcp.openpainter.dev")
+        self.assertEqual(relay({}), official)
+        self.assertEqual(
+            relay({"OPEN_PAINTER_RELAY": "http://127.0.0.1:8123"}), (False, "127.0.0.1:8123")
+        )
+        for other in (
+            "http://example.com",
+            "https://example.com",
+            "http://127.0.0.1:80@example.com",
+            "http://10.0.0.1:80",
+        ):
+            self.assertEqual(relay({"OPEN_PAINTER_RELAY": other}), official)

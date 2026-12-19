@@ -55,7 +55,24 @@ class OP_WorkshopSettings(bpy.types.PropertyGroup):
         items=[("all", "Everywhere", ""), ("above", "Peaks", ""), ("below", "Recesses", "")],
     )
     level: bpy.props.FloatProperty(name="Height level", min=0, max=1, default=0.5)
-    allow: bpy.props.BoolProperty(name="Allow edits to this set", options={"SKIP_SAVE"})
+    allow: bpy.props.BoolProperty(
+        name="Allow edits to this set",
+        options={"SKIP_SAVE"},
+        description="The assistant can change this texture set's layers, masks and decals. "
+        "Your painted and locked layers stay as they are",
+    )
+    setup: bpy.props.BoolProperty(
+        name="Allow scene setup",
+        options={"SKIP_SAVE"},
+        description="The assistant can also create texture sets on your meshes, name their parts, "
+        "bake maps and add geometry effects",
+    )
+    share: bpy.props.BoolProperty(
+        name="Share previews",
+        options={"SKIP_SAVE"},
+        description="Send the pictures the assistant renders through the MCP relay so it can see "
+        "its work. When off, they are only saved on this computer",
+    )
 
 
 def recipe(s):
@@ -98,8 +115,9 @@ class OP_OT_workshop_pair(bpy.types.Operator):
         wm = context.window_manager
         try:
             if self.action == "CONNECT":
-                bridge.connect(context, wm.open_painter_workshop.allow)
-                wm.open_painter_workshop.allow = False
+                choices = wm.open_painter_workshop
+                bridge.connect(context, choices.allow, choices.setup, choices.share)
+                choices.allow = choices.setup = choices.share = False
             elif self.action == "DISCONNECT":
                 bridge.disconnect()
             elif self.action == "OUTPUT" and workshop.latest:
@@ -153,19 +171,26 @@ class OP_PT_workshop(PainterPanel, bpy.types.Panel):
                 box.prop(s, "allow")
                 if s.allow:
                     box.label(text=ts.name)
+            box.prop(s, "setup")
+            box.prop(s, "share")
             box.operator("open_painter.workshop_pair", text="Connect MCP").action = "CONNECT"
             box.operator(
                 "wm.url_open", text="Connection guide", icon="HELP"
             ).url = "https://mcp.openpainter.dev/"
         else:
-            if bridge.authorized:
-                box.label(
-                    text="Set edits enabled"
-                    if bridge.authorized == workshop.target_id(context)
-                    else "Paired set inactive"
-                )
+            session = bridge.session
+            edited = next(
+                (t for t in context.scene.open_painter.texture_sets if t.id == session.current),
+                None,
+            )
+            if edited is not None:
+                box.label(text=f"Editing {edited.name}", icon="TEXTURE")
+            elif "SCENE" in session.grants:
+                box.label(text="Can set up this scene")
             else:
                 box.label(text="Local files only")
+            if "VIEWS" in session.grants:
+                box.label(text="Previews are shared", icon="HIDE_OFF")
             row = box.row(align=True)
             for key, text in (("TOKEN", "Copy Token"), ("CONFIG", "Copy Config")):
                 row.operator("open_painter.workshop_pair", text=text).action = key

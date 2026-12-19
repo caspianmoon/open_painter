@@ -1,0 +1,920 @@
+"""Layer-stack tools for paired assistants.
+
+Edits run on a detached document, are validated as a whole and land as one change. A failure
+restores the stack. Locked content and the artist's own painting never change.
+"""
+
+import bpy
+import numpy as np
+
+from ..authoring import assets, commands, document, schema, transactions
+from ..utils.ids import new_id
+from . import artwork
+from .contract import ACTIONS, CHANNELS, OPERATIONS, check
+from .values import ToolError, assign, convert, describe, editable, fonts, merge, rna_of
+
+# Director commands that need nothing but the stack: no generated images and no region catalog.
+COMMANDS = tuple(
+    spec
+    for spec in schema.COMMANDS
+    if spec["properties"]["op"]["enum"][0]
+    in {
+        "create_surface",
+        "create_bands",
+        "patch_surface",
+        "add_layer",
+        "set_layer",
+        "set_channel",
+        "add_mask",
+        "set_mask",
+        "set_field",
+        "add_filter",
+        "set_filter",
+        "connect_anchor",
+        "insert_asset",
+    }
+)
+VALUE_CHANNELS = ("ROUGHNESS", "METALLIC", "HEIGHT", "AO", "OPACITY")
+
+
+# ---- reading ----------------------------------------------------------------------------
+
+
+def readable(value):
+    if hasattr(value, "bl_rna"):
+        return value.name
+    if isinstance(value, float):
+        return round(value, 5)
+    if isinstance(value, list):
+        return [readable(item) for item in value]
+    return value
+
+
+def changed_fields(record, rna, base):
+    """Editable fields that differ from ``base``, nested groups included."""
+    result = {}
+    for prop in editable(rna):
+        name = prop.identifier
+        if name not in record:
+            continue
+        value = record[name]
+        if isinstance(value, dict):
+            inner = changed_fields(value, prop.fixed_type, base.get(name) or {})
+            if inner:
+                result[name] = inner
+        elif readable(value) != readable(base.get(name)):
+            result[name] = (
+                value.replace("\\", "/").rpartition("/")[2] if name == "font" else readable(value)
+            )
+    return result
+
+
+def mask_view(mask, full=False):
+    base = dict(id=mask["id"], name=mask["name"], source=mask["source"], enabled=mask["enabled"])
+    if mask["parent_id"]:
+        base["group"] = mask["parent_id"]
+    if full:
+        base["values"] = changed_fields(mask, rna_of("OP_Mask"), document.defaults("OP_Mask"))
+    return base
+
+
+def layer_view(layer, full=False):
+    result = dict(id=layer["id"], name=layer["name"], kind=layer["type"], parent=layer["parent_id"])
+    channels = [prop for prop in layer["channels"] if prop["enabled"]]
+    if not full:
+        result.update(
+            visible=layer["visible"],
+            opacity=round(layer["opacity"], 4),
+            channels=[prop["channel"] for prop in channels] if layer["type"] != "FOLDER" else [],
+            masks=[mask_view(mask) for mask in layer["masks"]],
+        )
+        return result
+    fresh = assets.new_layer(layer["id"], layer["name"], layer["type"])
+    base = {prop["channel"]: prop for prop in fresh["channels"]}
+    effect, defaults = rna_of("OP_TextureEffect"), document.defaults("OP_TextureEffect")
+    result["values"] = changed_fields(layer, rna_of("OP_Layer"), fresh)
+    result["channels"] = {
+        prop["channel"]: dict(
+            values=changed_fields(prop, rna_of("OP_Channel"), base[prop["channel"]]),
+            effects=[
+                dict(
+                    id=item["id"],
+                    kind=item["kind"],
+                    values=changed_fields(item, effect, dict(defaults, kind=item["kind"])),
+                )
+                for item in prop["effects"]
+            ],
+        )
+        for prop in channels
+        if layer["type"] != "FOLDER" or prop["effects"]
+    }
+    result["masks"] = [mask_view(mask, True) for mask in layer["masks"]]
+    return result
+
+
+def get_material(session, context, args):
+    ts = session.target(context)
+    current = document.snapshot(ts)
+    names = {value: key for key, value in session.aliases.items()}
+    if "layer" in args:
+        identifier = session.resolve(args["layer"], current)
+        layer = commands.find(current["layers"], identifier)
+        return dict(layer=dict(layer_view(layer, True), alias=names.get(identifier)))
+    return dict(
+        texture_set=dict(id=ts.id, name=ts.name, resolution=int(ts.resolution)),
+        surface={key: round(float(value), 5) for key, value in current["surface"].items()},
+        order="bottom to top",
+        layers=[
+            dict(
+                layer_view(layer),
+                **(dict(alias=names[layer["id"]]) if layer["id"] in names else {}),
+            )
+            for layer in current["layers"]
+        ],
+        aging=dict(active=bool(ts.aging.folder_id), material=ts.aging.material),
+    )
+
+
+def search_library(session, context, args):
+    if "asset_id" in args:
+        return document.encode(assets.describe(args["asset_id"]))
+    return dict(assets=assets.search(args.get("query", ""), args["limit"]))
+
+
+def describe_fields(session, context, args):
+    from ..core.surface_settings import BOUNDS, DEFAULTS
+    from ..generators.base import REQUIRED_MAPS
+    from ..texture_engine.filters import CATALOG as FILTERS
+    from ..texture_engine.procedurals import CATALOG as PROCEDURALS
+
+    topic = args["topic"]
+    groups = dict(
+        layer="OP_Layer",
+        channel="OP_Channel",
+        mask="OP_Mask",
+        effect="OP_TextureEffect",
+        text="OP_TextSettings",
+        mesh="OP_MeshSelector",
+        influence="OP_Influencer",
+        bake="OP_BakeSettings",
+        export="OP_ExportSettings",
+        aging="OP_Aging",
+    )
+    if topic in groups:
+        result = dict(fields=describe(rna_of(groups[topic])))
+        if topic == "aging":
+            result["periods"] = describe(rna_of("OP_AgingPeriod"))
+            result["events"] = describe(rna_of("OP_AgingEvent"))
+        if topic == "text":
+            result["fonts"] = sorted(fonts())
+        return result
+    if topic == "surface":
+        return dict(
+            fields=[
+                f"{key}: {BOUNDS[key][0]} to {BOUNDS[key][1]} = {value}"
+                for key, value in DEFAULTS.items()
+            ]
+        )
+    if topic == "operations":
+        return dict(operations=OPERATIONS)
+    if topic == "commands":
+        return dict(commands=list(COMMANDS))
+    if topic == "actions":
+        return dict(
+            actions={
+                name: dict(
+                    needs=grant,
+                    fields=describe(getattr(bpy.ops.open_painter, name).get_rna_type()),
+                )
+                for name, grant in ACTIONS.items()
+            }
+        )
+    if topic == "stroke":
+        from .contract import STROKE
+
+        return dict(stroke=STROKE)
+    return dict(
+        procedurals=PROCEDURALS,
+        filters=FILTERS,
+        generators={key: sorted(maps) for key, maps in REQUIRED_MAPS.items()},
+        channels=list(CHANNELS),
+    )
+
+
+# ---- committing -------------------------------------------------------------------------
+
+
+def guard(session, ts, before, after):
+    """Locks and the artist's own painting hold; what this session made may change."""
+    locks = commands.locks(ts)
+    held = [
+        path
+        for path in commands.protected(ts, before)
+        if path in locks or (path[3] if len(path) == 4 else path[1]) not in session.made
+    ]
+    for path, _, _ in document.changes(before, after):
+        if any(path[: len(lock)] == lock for lock in held):
+            raise ToolError(
+                "That would change content the artist painted or locked. Work on another layer."
+            )
+
+
+def commit(session, ts, before, after, summary):
+    """Apply a whole document or none of it."""
+    from ..evaluation import cache
+    from ..evaluation.shader_preview import authoring_batch
+
+    transactions.available(ts)
+    commands.validate_document(ts, before, after)
+    guard(session, ts, before, after)
+    with authoring_batch(ts):
+        try:
+            document.apply(ts, after)
+        except Exception:
+            document.apply(ts, before)
+            raise
+    session.remember(ts, summary, before)
+    cache.wake()
+    return document.report(before, document.snapshot(ts))
+
+
+def describe_error(error, index, op):
+    text = str(error)
+    return ToolError(
+        text if text.startswith("operations[") else f"operations[{index}] ({op}): {text}"
+    )
+
+
+class Edit:
+    """One batch of operations on a detached document."""
+
+    def __init__(self, session, ts):
+        self.session, self.ts = session, ts
+        self.before = document.snapshot(ts)
+        self.after = document.clone(self.before)
+        self.layers = self.after["layers"]
+        self.aliases = {}
+        self.made = set()
+
+    # identity
+    def allocate(self, alias):
+        if alias in self.aliases or alias in self.session.aliases:
+            raise ToolError(f"{alias} is already used; choose another id")
+        if not alias.startswith("new:"):
+            raise ToolError("New items need an id that starts with new:")
+        identifier = self.aliases[alias] = new_id()
+        self.made.add(identifier)
+        return identifier
+
+    def id(self, name):
+        return self.aliases.get(name) or self.session.resolve(name, self.after)
+
+    def layer(self, name):
+        return commands.find(self.layers, self.id(name))
+
+    def item(self, records, name, what):
+        wanted = self.aliases.get(name) or self.session.aliases.get(name, name)
+        for record in records:
+            if record.get("id") == wanted:
+                return record
+        named = [record for record in records if record.get("name") == name]
+        if len(named) != 1:
+            raise ToolError(f"No {what} {name} on this layer")
+        return named[0]
+
+    def channel(self, layer, name):
+        return commands.find(layer["channels"], name, "channel")
+
+    # order: stored bottom first, a folder's content next to its folder
+    def subtree(self, identifier):
+        return commands.scope_ids(self.after, identifier)
+
+    def place(self, records, parent="", below=None, above=None):
+        """Insert a layer and its content beside another, or on top of the folder."""
+        if below and above:
+            raise ToolError("Use below or above, not both")
+        beside = below or above
+        if beside:
+            anchor = self.layer(beside)
+            records[0]["parent_id"] = anchor["parent_id"]
+            group = self.subtree(anchor["id"])
+            spots = [i for i, layer in enumerate(self.layers) if layer["id"] in group]
+            index = min(spots) if below else max(spots) + 1
+        else:
+            if parent:
+                folder = self.layer(parent)
+                if folder["type"] != "FOLDER":
+                    raise ToolError(f"{folder['name']} is not a folder")
+                parent = folder["id"]
+                group = self.subtree(parent)
+                index = max(i for i, x in enumerate(self.layers) if x["id"] in group) + 1
+            else:
+                index = len(self.layers)
+            records[0]["parent_id"] = parent
+        self.layers[index:index] = records
+
+    # operations
+    def add_layer(self, op):
+        layer = assets.new_layer(self.allocate(op["id"]), op["name"], op.get("kind", "FILL"))
+        if "channels" in op:
+            self.channels(layer, op["channels"])
+        merge(layer, rna_of("OP_Layer"), op.get("values", {}), "values")
+        self.place([layer], op.get("parent", ""), op.get("below"), op.get("above"))
+
+    def channels(self, layer, values):
+        if type(values) is not dict or set(values) - set(CHANNELS):
+            raise ToolError(f"channels: use {', '.join(CHANNELS)}")
+        for prop in layer["channels"]:
+            if layer["type"] == "FILL":
+                prop["enabled"] = prop["channel"] in values
+            if prop["channel"] in values:
+                self.fill(prop, values[prop["channel"]], f"channels.{prop['channel']}")
+
+    def fill(self, prop, values, path):
+        """A plain number or hex color is the channel's value."""
+        if type(values) in (int, float):
+            values = dict(value=values)
+        elif type(values) is str:
+            values = dict(color=values)
+        merge(prop, rna_of("OP_Channel"), values, path)
+        if "value" in values and "color" not in values:
+            prop["color"] = [prop["value"]] * 3 + [1.0]
+
+    def add_decal(self, op):
+        identifier = self.allocate(op["id"])
+        layer = assets.new_layer(identifier, op["name"])
+        frame = op["frame"]
+        u, v = (np.asarray(frame[key], np.float64) for key in ("axis_u", "axis_v"))
+        if not np.linalg.norm(u) or not np.linalg.norm(np.cross(u, v)):
+            raise ToolError("frame: axis_u and axis_v must point in different directions")
+        u = u / np.linalg.norm(u)
+        v = v - u * (v @ u)
+        v = v / np.linalg.norm(v)
+        extent = [float(side) for side in frame["extent"]]
+        if min(extent) <= 0:
+            raise ToolError("frame.extent: both sides must be above zero")
+        layer.update(
+            decal_inline=True,
+            decal_origin=[float(x) for x in frame["origin"]],
+            decal_extent=extent,
+            decal_axes=[float(x) for x in (*u, *v, *np.cross(u, v))],
+            decal_depth=float(frame.get("depth", max(extent) * 0.1)),
+            decal_falloff=float(frame.get("softness", 0.0)),
+            decal_facing=True,
+        )
+        pixels = op.get("pixels") or fitting(
+            self.ts, layer["decal_origin"], (u, v, np.cross(u, v)), extent, layer["decal_depth"]
+        )
+        art = artwork.rasterize(op["art"], extent, pixels)
+        for prop in layer["channels"]:
+            key = prop["channel"]
+            given = op.get("glow" if key == "EMISSION" else key.lower())
+            prop["enabled"] = key == "BASE_COLOR" or given is not None
+            if not prop["enabled"]:
+                continue
+            pixels = art
+            if key == "EMISSION":
+                pixels = np.dstack([art[..., :3] * np.float32(given), art[..., 3]])
+            elif key != "BASE_COLOR":
+                pixels = np.dstack([np.full((*art.shape[:2], 3), given, np.float32), art[..., 3]])
+            prop["image"] = art_image(
+                f"{op['name']} {key.title()}", pixels, key in {"BASE_COLOR", "EMISSION"}
+            )
+            prop["projection"] = "DECAL"
+        merge(layer, rna_of("OP_Layer"), op.get("values", {}), "values")
+        self.place([layer], op.get("parent", ""), op.get("below"), op.get("above"))
+
+    def add_mask(self, op):
+        layer = self.layer(op["layer"])
+        values = dict(op["values"])
+        source = values.pop("source", None)
+        if source is None:
+            raise ToolError("values.source: say what the mask reads")
+        if source in {"PAINT", "STROKES"}:
+            raise ToolError("Paint a mask with paint_strokes and mask_layer")
+        mask = document.defaults("OP_Mask")
+        rna = rna_of("OP_Mask")
+        mask["source"] = convert(rna.properties["source"], source, "values.source")
+        mask["id"] = self.allocate(op["id"])
+        mask["name"] = op.get("name", source.title())
+        # A scene field updates by itself here: nobody is there to press Update.
+        mask["influence"]["mode"] = "LIVE"
+        merge(mask, rna, values, "values")
+        if "group" in op:
+            mask["parent_id"] = self.item(layer["masks"], op["group"], "mask group")["id"]
+        self.masks(mask)
+        layer["masks"].append(mask)
+
+    def masks(self, mask):
+        if mask["source"] == "MESH" and mask["mesh"]["kind"] == "ATTRIBUTE":
+            name = mask["mesh"]["attribute"]
+            if not any(
+                ref.object and name in ref.object.data.attributes for ref in self.ts.assignments
+            ):
+                raise ToolError(f"No assigned mesh has the attribute {name}; use tag_parts first")
+
+    def add_effect(self, op):
+        from ..texture_engine.filters import CATALOG
+
+        if op["kind"] not in CATALOG:
+            raise ToolError(f"Unknown filter {op['kind']}; see describe_fields topic 'catalogs'")
+        effect = document.defaults("OP_TextureEffect")
+        effect.update(id=self.allocate(op["id"]), kind=op["kind"], name=op["kind"].title())
+        merge(effect, rna_of("OP_TextureEffect"), op.get("values", {}), "values", {"kind"})
+        self.channel(self.layer(op["layer"]), op["channel"])["effects"].append(effect)
+
+    def set(self, op):
+        layer = self.layer(op["layer"])
+        if "mask" in op:
+            mask = self.item(layer["masks"], op["mask"], "mask")
+            merge(mask, rna_of("OP_Mask"), op["values"], "values", {"source"})
+            self.masks(mask)
+        elif "effect" in op:
+            if "channel" not in op:
+                raise ToolError("Name the effect's channel")
+            effects = self.channel(layer, op["channel"])["effects"]
+            effect = self.item(effects, op["effect"], "filter")
+            merge(effect, rna_of("OP_TextureEffect"), op["values"], "values", {"kind"})
+        elif "channel" in op:
+            prop = self.channel(layer, op["channel"])
+            if layer["type"] == "FILL" and "enabled" not in op["values"]:
+                prop["enabled"] = True
+            self.fill(prop, op["values"], "values")
+        else:
+            merge(layer, rna_of("OP_Layer"), op["values"], "values")
+
+    def move(self, op):
+        layer = self.layer(op["layer"])
+        group = self.subtree(layer["id"])
+        for key in ("parent", "below", "above"):
+            if op.get(key) and self.id(op[key]) in group:
+                raise ToolError("A layer cannot move into or beside itself")
+        records = [item for item in self.layers if item["id"] in group]
+        # The moved layer leads, whatever order its folder kept it in.
+        records.sort(key=lambda item: item["id"] != layer["id"])
+        self.layers[:] = [item for item in self.layers if item["id"] not in group]
+        self.place(records, op.get("parent", layer["parent_id"]), op.get("below"), op.get("above"))
+
+    def duplicate(self, op):
+        source = self.layer(op["layer"])
+        group = self.subtree(source["id"])
+        records = document.clone([item for item in self.layers if item["id"] in group])
+        records.sort(key=lambda item: item["id"] != source["id"])
+        if any(item["type"] == "PAINT" for item in records) or any(
+            mask["source"] in {"PAINT", "STROKES"} for item in records for mask in item["masks"]
+        ):
+            raise ToolError("Painted layers and masks cannot be duplicated here")
+        fresh = {source["id"]: self.allocate(op["id"])}
+        for item in records:
+            fresh.setdefault(item["id"], new_id())
+            for record in (*item["masks"], *(e for p in item["channels"] for e in p["effects"])):
+                if record.get("id"):
+                    fresh[record["id"]] = new_id()
+        self.made.update(fresh.values())
+
+        def renew(value):
+            if isinstance(value, dict):
+                return {key: renew(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [renew(item) for item in value]
+            return fresh.get(value, value) if type(value) is str else value
+
+        records = renew(records)
+        records[0]["name"] = op.get("name", source["name"] + " copy")
+        self.place(records, above=source["id"])
+
+    def remove(self, op):
+        layer = self.layer(op["layer"])
+        if "mask" in op:
+            mask = self.item(layer["masks"], op["mask"], "mask")
+            doomed = {mask["id"]}
+            while True:
+                more = {m["id"] for m in layer["masks"] if m["parent_id"] in doomed} - doomed
+                if not more:
+                    break
+                doomed |= more
+            layer["masks"][:] = [m for m in layer["masks"] if m["id"] not in doomed]
+        elif "effect" in op:
+            if "channel" not in op:
+                raise ToolError("Name the effect's channel")
+            effects = self.channel(layer, op["channel"])["effects"]
+            effects.remove(self.item(effects, op["effect"], "filter"))
+        elif "channel" in op:
+            raise ToolError("Set the channel's enabled field to false instead")
+        else:
+            doomed = self.subtree(layer["id"])
+            self.layers[:] = [item for item in self.layers if item["id"] not in doomed]
+
+    def set_surface(self, op):
+        from ..core.surface_settings import valid
+
+        for key, value in op["values"].items():
+            if not valid(key, value):
+                raise ToolError(f"values.{key}: see describe_fields topic 'surface'")
+            self.after["surface"][key] = float(value)
+
+
+def art_image(name, pixels, is_color):
+    from ..constants import OWNER
+    from ..core import image_manager
+
+    height, width = pixels.shape[:2]
+    image = bpy.data.images.new(name, width=width, height=height, alpha=True, float_buffer=True)
+    image[OWNER] = True
+    image.colorspace_settings.name = "Linear Rec.709" if is_color else "Non-Color"
+    image_manager.adopt_alpha_mode(image)
+    image.use_fake_user = True
+    image_manager.write(image, pixels)
+    return image
+
+
+def edit_stack(session, context, args):
+    ts = session.target(context)
+    transactions.available(ts)
+    resources = transactions.resources()
+    try:
+        edit = Edit(session, ts)
+        for index, raw in enumerate(args["operations"]):
+            try:
+                op = check(raw, OPERATIONS[raw["op"]], f"operations[{index}]")
+                getattr(edit, op["op"])(op)
+            except (ToolError, schema.AuthoringError, ValueError) as error:
+                raise describe_error(error, index, raw["op"]) from None
+        session.made |= edit.made
+        try:
+            changes = commit(session, ts, edit.before, edit.after, args["summary"])
+        except Exception:
+            session.made -= edit.made
+            raise
+    except Exception:
+        transactions.discard_new(resources)
+        raise
+    session.aliases.update(edit.aliases)
+    return dict(
+        status="Applied",
+        summary=args["summary"],
+        layers=len(ts.layers),
+        new=sorted(edit.aliases),
+        changes=changes[:40],
+    )
+
+
+def author_material(session, context, args):
+    ts = session.target(context)
+    allowed = {spec["properties"]["op"]["enum"][0] for spec in COMMANDS}
+    scoped = dict(session.aliases)
+
+    def known(value):
+        """Aliases from earlier calls stand for their IDs."""
+        if isinstance(value, dict):
+            return {key: known(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [known(item) for item in value]
+        return scoped.get(value, value) if type(value) is str else value
+
+    work = []
+    for index, command in enumerate(args["commands"]):
+        if command["op"] not in allowed:
+            raise ToolError(f"commands[{index}]: use one of {', '.join(sorted(allowed))}")
+        if command.get("id") in scoped:
+            raise ToolError(f"commands[{index}]: {command['id']} is already used")
+        work.append(known(command))
+    scope = session.resolve(args["scope"], document.snapshot(ts)) if "scope" in args else ""
+    before = document.snapshot(ts)
+    proposal = dict(version=schema.VERSION, summary=args["summary"], commands=work)
+    receipt = transactions.apply(
+        ts,
+        proposal,
+        operation_id="mcp." + new_id(),
+        expected_digest=document.digest(ts),
+        scope=scope,
+        objects={obj.name: obj for obj in context.scene.objects if obj.type == "MESH"},
+    )
+    session.aliases.update(receipt["aliases"])
+    old = {layer["id"] for layer in before["layers"]}
+    session.made |= {layer.id for layer in ts.layers if layer.id not in old}
+    session.remember(ts, args["summary"], before)
+    return dict(
+        status="Applied",
+        summary=args["summary"],
+        layers=len(ts.layers),
+        new=sorted(receipt["aliases"]),
+        changes=receipt["changes"][:40],
+    )
+
+
+def undo_change(session, context, args):
+    ts = session.target(context)
+    change = next((c for c in reversed(session.changes) if c["set"] == ts.id), None)
+    if change is None:
+        raise ToolError("This session has no change to undo on this texture set")
+    if document.canonical(document.snapshot(ts)) != change.get("after"):
+        raise ToolError("The stack changed since then. Undo it in Blender instead.")
+    transactions.available(ts)
+    from ..evaluation import cache
+    from ..evaluation.shader_preview import authoring_batch
+
+    with authoring_batch(ts):
+        document.apply(ts, change["before"])
+    if change["strokes"]:
+        project = ts.id_data.open_painter
+        for index in reversed(range(len(project.strokes))):
+            if project.strokes[index].id in change["strokes"]:
+                project.strokes.remove(index)
+        project.stroke_serial += 1
+        from ..core.layer_stack import invalidate
+
+        invalidate(ts)
+    session.changes.remove(change)
+    cache.wake()
+    return dict(status="Undone", summary=change["summary"], layers=len(ts.layers))
+
+
+# ---- painting ---------------------------------------------------------------------------
+
+
+def surface(ts):
+    """Nearest-surface lookup over the evaluated meshes of the set."""
+    from mathutils.bvhtree import BVHTree
+
+    from ..geometry.snapshots import targets
+
+    trees = []
+    with targets(ts) as found:
+        for target in found:
+            triangles = target["tri_vertices"]
+            tree = BVHTree.FromPolygons(target["positions"].tolist(), triangles.tolist())
+            trees.append((tree, target["tri_polygons"].copy()))
+
+    def nearest(point):
+        best = None
+        for tree, polygons in trees:
+            at, normal, index, distance = tree.find_nearest(point)
+            if at is not None and (best is None or distance < best[3]):
+                best = (at, normal, int(polygons[index]), distance)
+        return best
+
+    return nearest
+
+
+def fitting(ts, origin, axes, extent, depth):
+    """Artwork pixels that match the texels under a decal when the set is 4096 px wide.
+
+    The stack reads artwork with bilinear filtering. Much denser artwork skips its own pixels
+    there and gives stair-stepped edges; coarser artwork is soft. Small printed parts often have
+    denser UVs than the panels around them, so the faces the decal lands on decide.
+    """
+    from ..geometry.snapshots import targets
+
+    covered = surface = best = 0.0
+    half = np.asarray([extent[0] / 2, extent[1] / 2, depth], np.float64)
+    with targets(ts) as found:
+        for target in found:
+            a, b, c = np.moveaxis(target["uv"][target["tri_loops"]].astype(np.float64), 1, 0)
+            (bx, by), (cx, cy) = (b - a).T, (c - a).T
+            texture = np.abs(bx * cy - by * cx) / 2
+            corners = target["positions"][target["tri_vertices"]]
+            crossed = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            area = np.linalg.norm(crossed, axis=1) / 2
+            covered, surface = covered + float(texture.sum()), surface + float(area.sum())
+            placed = (corners - origin) @ np.asarray(axes).T
+            touched = np.all(placed.min(axis=1) <= half, axis=1)
+            touched &= np.all(placed.max(axis=1) >= -half, axis=1)
+            # Facing the decal, and not a screw or a trim beside it.
+            touched &= crossed @ np.asarray(axes[2]) > 0.5 * area
+            touched &= area > 0.02 * extent[0] * extent[1]
+            if touched.any():
+                best = max(best, float((texture[touched] / area[touched]).max()))
+    if not best:
+        best = covered / surface if covered > 0 and surface > 0 else 0.0
+    if not best:
+        return 1024
+    return int(np.clip(1.25 * 4096 * max(extent) * best**0.5, 32, 2048))
+
+
+def walk(stroke, nearest, rng):
+    """Evenly spaced samples along a stroke, each on the surface, with their anchors."""
+    from mathutils import Vector
+
+    radius = float(stroke["radius"])
+    step = max(1e-5, radius * stroke.get("spacing", 0.25))
+    points = [(Vector(p[:3]), float(p[3]) if len(p) > 3 else 1.0) for p in stroke["points"]]
+    path = [points[0]]
+    for (a, pa), (b, pb) in zip(points, points[1:]):
+        count = max(1, int(np.ceil((b - a).length / step)))
+        if count + len(path) > 20000:
+            raise ToolError("The stroke is too long for its radius and spacing")
+        path += [(a.lerp(b, i / count), pa + (pb - pa) * i / count) for i in range(1, count + 1)]
+    samples, anchors = [], []
+    last = None
+    for point, pressure in path:
+        amount = stroke.get("jitter", 0.0) * radius
+        if amount:
+            point = point + Vector(rng.uniform(-amount, amount, 3).tolist())
+        found = nearest(point)
+        if found is None or pressure <= 0:
+            continue
+        at, normal, polygon, distance = found
+        if distance > max(radius * 4, step * 4):
+            raise ToolError(
+                f"A point at {[round(v, 3) for v in point]} is {distance:.3f} away from the surface"
+            )
+        tangent = (at - last) if last is not None else normal.orthogonal()
+        tangent = tangent - normal * tangent.dot(normal)
+        tangent = tangent.normalized() if tangent.length > 1e-9 else normal.orthogonal()
+        samples.append([*at, *normal, 1.0, radius * pressure, 0.0, 0.0, *tangent])
+        anchors.append([*at, float(polygon)])
+        last = at
+    if not samples:
+        raise ToolError("The stroke does not touch the model")
+    return samples, anchors
+
+
+def paint_strokes(session, context, args):
+    from types import SimpleNamespace
+
+    from ..constants import CHANNELS as ALL
+    from ..core import layer_stack as stack
+    from ..painting import strokes as records
+
+    ts = session.target(context)
+    transactions.available(ts)
+    before = document.snapshot(ts)
+    project = ts.id_data.open_painter
+    nearest = surface(ts)
+    rng = np.random.default_rng(len(project.strokes) + 1)
+    prepared, stray = [], []
+    for index, stroke in enumerate(args["strokes"]):
+        try:
+            prepared.append((stroke, *walk(stroke, nearest, rng)))
+        except ToolError as error:
+            stray.append(f"strokes[{index}]: {error}")
+    if stray:
+        # Every one at once: an assistant should not need a round trip per stroke.
+        more = f"; and {len(stray) - 8} more" if len(stray) > 8 else ""
+        raise ToolError("; ".join(stray[:8]) + more)
+    if sum(len(samples) for _, samples, _ in prepared) > 60000:
+        raise ToolError("Too many samples in one call; use a wider spacing or fewer strokes")
+    alias = args["id"]
+    mask_layer = args.get("mask_layer")
+    known = session.aliases.get(alias)
+    if known is None and not alias.startswith("new:"):
+        raise ToolError("id: start with new:, or use an id this session painted")
+    made = []
+    try:
+        if mask_layer:
+            layer = stack_layer(ts, session.resolve(mask_layer, before))
+            mask = next((m for m in layer.masks if m.id == known), None)
+            if mask is None:
+                mask = layer.masks.add()
+                mask.id, mask.name = known or new_id(), args.get("name", "Painted Mask")
+                mask.source, mask.stroke_key = "STROKES", new_id()
+                known = mask.id
+            elif mask.source != "STROKES":
+                raise ToolError(f"{alias} is not a painted mask")
+            key = mask.stroke_key
+        else:
+            layer = stack_layer(ts, known) if known else None
+            if layer is None:
+                ts.active_layer = max(0, len(ts.layers) - 1)
+                layer = stack.add(ts, "PAINT", args.get("name", "Painted Strokes"))
+                known = layer.id
+            elif layer.type != "PAINT":
+                raise ToolError(f"{alias} is not a paint layer")
+            key = records.ensure_key(layer)
+        for stroke, samples, anchors in prepared:
+            channels = ["BASE_COLOR"] if "color" in stroke or not mask_layer else []
+            channels += [c for c in VALUE_CHANNELS[:3] if c.lower() in stroke]
+            from .values import color
+
+            settings = SimpleNamespace(
+                radius=stroke["radius"],
+                hardness=stroke.get("hardness", 0.8),
+                opacity=stroke.get("opacity", 1.0),
+                flow=stroke.get("flow", 1.0),
+                accumulate="MAX",
+                alpha_image=None,
+                projection="SURFACE",
+                blend=stroke.get("blend", "PAINT"),
+                base_color=color(stroke.get("color", "#808080")),
+                roughness=stroke.get("roughness", 0.5),
+                metallic=stroke.get("metallic", 0.0),
+                height=stroke.get("height", 0.5),
+                depth_limit=1.0,
+                reach="SURFACE",
+                channels=[c for c in ALL if c in channels] or ["BASE_COLOR"],
+            )
+            record = records.record(
+                project, ts, layer, samples, settings, universal=False, key=key, anchors=anchors
+            )
+            made.append(record.id)
+            layer = stack_layer(ts, layer.id)
+    except Exception:
+        for index in reversed(range(len(project.strokes))):
+            if project.strokes[index].id in made:
+                project.strokes.remove(index)
+        document.apply(ts, before)
+        raise
+    session.aliases[alias] = known
+    session.made.add(known)
+    stack.invalidate(ts)
+    session.remember(ts, args.get("name", "Painted strokes"), before, made)
+    return dict(
+        status="Painted",
+        id=alias,
+        strokes=len(made),
+        samples=sum(len(samples) for _, samples, _ in prepared),
+    )
+
+
+def stack_layer(ts, identifier):
+    return next((layer for layer in ts.layers if layer.id == identifier), None)
+
+
+# ---- aging and other actions --------------------------------------------------------------
+
+
+def age_material(session, context, args):
+    from ..aging import engine
+
+    ts = session.target(context)
+    transactions.available(ts)
+    before = document.snapshot(ts)
+    kept = engine.export_settings(ts.aging)
+    settings = dict(args.get("settings", {}))
+    history = {key: settings.pop(key) for key in ("periods", "events") if key in settings}
+    try:
+        with engine.batch():
+            assign(ts.aging, settings, "settings")
+            for key, rows in history.items():
+                if type(rows) is not list or len(rows) > 32:
+                    raise ToolError(f"settings.{key}: expected up to 32 entries")
+                records = getattr(ts.aging, key)
+                records.clear()
+                for index, row in enumerate(rows):
+                    assign(records.add(), row, f"settings.{key}[{index}]")
+        if args["action"] == "REMOVE":
+            engine.remove(ts)
+            label = ""
+        else:
+            label = engine.apply(ts, rebuild=args["action"] == "REBUILD")["label"]
+    except Exception:
+        engine.import_settings(ts.aging, kept, kept["folder_id"])
+        raise
+    old = {layer["id"] for layer in before["layers"]}
+    session.made |= {layer.id for layer in ts.layers if layer.id not in old}
+    session.remember(ts, "Material aging", before)
+    return dict(status="Applied", condition=label, folder=ts.aging.folder_id, layers=len(ts.layers))
+
+
+def run_action(session, context, args):
+    """A named add-on operator with validated fields, on the layer, mask or object given."""
+    name = args["action"]
+    if not session.allows(ACTIONS[name]):
+        raise ToolError("Allow scene setup in Blender before connecting to use this action")
+    ts = session.target(context)
+    transactions.available(ts)
+    before = document.snapshot(ts)
+    operator = getattr(bpy.ops.open_painter, name)
+    values = merge({}, operator.get_rna_type(), args.get("values", {}), "values")
+    if "mask" in args and "layer" not in args:
+        raise ToolError("Name the mask's layer")
+    if "layer" in args:
+        identifier = session.resolve(args["layer"], before)
+        index = next(i for i, layer in enumerate(ts.layers) if layer.id == identifier)
+        ts.active_layer = index
+        if "mask" in args:
+            wanted = session.aliases.get(args["mask"], args["mask"])
+            masks = [i for i, m in enumerate(ts.layers[index].masks) if wanted in (m.id, m.name)]
+            if not masks:
+                raise ToolError(f"No mask {args['mask']} on this layer")
+            ts.layers[index].active_mask = masks[0]
+    override = {}
+    if "object" in args:
+        obj = context.scene.objects.get(args["object"])
+        if obj is None:
+            raise ToolError(f"No object named {args['object']} in this scene")
+        for item in context.selected_objects:
+            item.select_set(False)
+        obj.select_set(True)
+        context.view_layer.objects.active = obj
+        override = dict(object=obj, active_object=obj, selected_objects=[obj])
+    context.scene.open_painter.status = ""
+    with context.temp_override(**override):
+        try:
+            outcome = operator("EXEC_DEFAULT", **values)
+        except RuntimeError as error:
+            raise ToolError(str(error).strip().removeprefix("Error: ")) from None
+    if "FINISHED" not in outcome:
+        raise ToolError(context.scene.open_painter.status or "The action could not run")
+    old = {layer["id"] for layer in before["layers"]}
+    session.made |= {layer.id for layer in ts.layers if layer.id not in old}
+    if document.canonical(before) != document.canonical(document.snapshot(ts)):
+        session.remember(ts, name, before)
+    active = context.view_layer.objects.active
+    return dict(
+        status="Done",
+        message=context.scene.open_painter.status,
+        active_object=active.name if active else None,
+        layers=len(ts.layers),
+    )

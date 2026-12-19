@@ -25,53 +25,32 @@ DOMAIN = os.getenv("OP_RELAY_HOST")
 HOST = DOMAIN or f"127.0.0.1:{PORT}"
 ORIGIN = ("https://" if DOMAIN else "http://") + HOST
 HERE = Path(__file__).resolve().parent
-SCHEMA = json.loads((HERE / "tools.json").read_text())
+TOOLS = json.loads((HERE / "tools.json").read_text())
 POLL_TIMEOUT = 12
 REPLY_TIMEOUT = 70
+MAX_REQUEST = 256 * 1024
+# Only a device that owes an answer may send a large body: pictures come back this way.
+MAX_POLL = 32 * 1024
+MAX_REPLY = 3 * 1024 * 1024 + 1024
 OFFLINE = "No paired Open Painter is listening. Connect in Blender and configure the session bearer token."
-NO_INPUT = {"type": "object", "properties": {}, "additionalProperties": False}
-
-
-def arguments(apply=False):
-    props = {"recipe": SCHEMA}
-    if apply:
-        props["apply_to_set"] = {
-            "type": "boolean",
-            "default": False,
-            "description": "Append a new editable folder in the authorized texture set. Requires local opt-in.",
-        }
-    return dict(NO_INPUT, properties=props, required=["recipe"])
-
-
-TOOLS = {
-    "connection_status": (
-        "Check whether the paired Blender instance is connected and accepts layer edits.",
-        NO_INPUT,
-    ),
-    "list_materials": (
-        "List the local material catalog, climates and complete artist preset recipes.",
-        NO_INPUT,
-    ),
-    "simulate_aging": (
-        "Simulate the requested material locally in Open Painter. Returns numerical condition and wear.",
-        arguments(),
-    ),
-    "preview_texture": (
-        "Show a 256 px swatch in the artist's local Blender workshop. No pixels leave Blender.",
-        arguments(),
-    ),
-    "create_texture": (
-        "Create local PBR PNGs, ORM, 16-bit height, editable .openpaintmaterial and recipe. Optionally append to the authorized set.",
-        arguments(True),
-    ),
-}
+IMAGE_TYPES = ("image/jpeg", "image/png")
 server = Server(
     "Open Painter",
     website_url=ORIGIN,
     instructions=(
-        "All material work runs in the artist's connected Blender. Use list_materials to find starter recipes. "
-        "Preserve the seed for revisions. Preview locally before creation. Apply to a set only when requested. "
-        "Report the returned local file location. Never ask the artist to paste their pairing token into chat."
+        "All work runs in the artist's connected Blender. Never ask the artist to paste their pairing token into "
+        "chat. Report the returned local file locations.\n"
+        "To texture a model, author its material on the mesh and its UVs: inspect_scene, create_texture_set (work "
+        "at 1024), list_parts, then tag_parts to name what each part is made of. Use bake_maps for AO, CURVATURE, "
+        "POSITION and WORLD_NORMAL so wear, dirt and runoff follow the shape. Read describe_fields topics "
+        "'operations', 'mask' and 'catalogs', then build layers with edit_stack: one folder per material, masked "
+        "by its tag, with base, variation, wear and dirt layers. search_library and author_material insert "
+        "ready-made smart materials. Use add_decal for lettering and signs and paint_strokes for hand-placed "
+        "marks. Check the result with render_view from several sides and close up, and correct what looks wrong "
+        "before export_textures at 4096.\n"
+        "Long work returns status Running: call job_status until it finishes, and do not repeat the request. "
+        "create_texture makes a flat repeating swatch, which is not how to texture a model; for swatches start "
+        "from list_materials, keep the seed for revisions and preview before creating."
     ),
 )
 
@@ -135,7 +114,7 @@ class Relay:
         try:
             answer = await asyncio.wait_for(reply, timeout=REPLY_TIMEOUT)
             if "error" in answer:
-                raise ValueError(str(answer["error"])[:160])
+                raise ValueError(str(answer["error"])[:600])
             return answer
         except TimeoutError:
             raise ValueError(
@@ -154,16 +133,37 @@ async def list_tools():
     return [
         types.Tool(
             name=name,
-            description=desc,
-            inputSchema=spec,
+            description=spec["description"],
+            inputSchema=spec["inputSchema"],
             annotations=types.ToolAnnotations(
-                readOnlyHint=name in ("list_materials", "connection_status", "simulate_aging"),
-                destructiveHint=False,
+                readOnlyHint=spec["readOnly"],
+                destructiveHint=spec["destructive"],
                 openWorldHint=False,
             ),
         )
-        for name, (desc, spec) in TOOLS.items()
+        for name, spec in TOOLS.items()
     ]
+
+
+def content(answer):
+    """A picture travels as MCP image content beside the plain result."""
+    picture = answer.pop("image", None)
+    if picture is None:
+        return answer
+    if (
+        type(picture) is not dict
+        or picture.get("mime") not in IMAGE_TYPES
+        or type(picture.get("data")) is not str
+        or not re.fullmatch("[A-Za-z0-9+/]+={0,2}", picture["data"])
+    ):
+        raise ValueError("Blender returned an unreadable picture.")
+    return (
+        [
+            types.ImageContent(type="image", mimeType=picture["mime"], data=picture["data"]),
+            types.TextContent(type="text", text=json.dumps(answer)),
+        ],
+        answer,
+    )
 
 
 def bearer(request, prefix):
@@ -182,7 +182,7 @@ async def call_tool(name, args):
         if name == "connection_status":
             return {"connected": False, "message": OFFLINE}
         raise ValueError(OFFLINE)
-    return await relay.call(token, name, args)
+    return content(await relay.call(token, name, args))
 
 
 async def poll(request):
@@ -191,9 +191,10 @@ async def poll(request):
         return Response(status_code=401)
     # The assistant can send recipes but cannot masquerade as the receiving add-on.
     token = "opm_" + hashlib.sha256(device.encode()).hexdigest()
+    limit = MAX_REPLY if token in relay.pending else MAX_POLL
     raw = bytearray()
     async for part in request.stream():
-        if len(raw) + len(part) > 32768:
+        if len(raw) + len(part) > limit:
             return Response(status_code=413)
         raw.extend(part)
     try:
@@ -252,7 +253,7 @@ def create_app():
         app=server,
         json_response=True,
         stateless=True,
-        max_request_body_size=32768,
+        max_request_body_size=MAX_REQUEST,
         security_settings=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=[HOST],

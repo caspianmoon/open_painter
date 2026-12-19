@@ -26,6 +26,9 @@ the 16-sampler constraint, recorded evidence and hardware-validation limits.
   C tests; set `OP_LIBOPENPAINTER_PATH` to the built library to run the Blender suites with
   it.
 
+- **MCP tools:** `tests/integration/mcp_mesh_tools.py` runs the mesh tools in Blender without
+  a network. The relay has its own tests; see `mcp_server/README.md`.
+
 A few performance and acceptance scripts measure a large artist project, which is not part
 of the repository; they need a project file you supply. The small numerical fixtures below
 are development regressions; they don't establish responsiveness on a real project.

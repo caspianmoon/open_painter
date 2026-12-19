@@ -294,11 +294,14 @@ def _rasterise(stroke, n, entries):
                 np.maximum.at(flat_result, rows * n + cols, alpha)
                 covered[rows, cols] = True
         if covered.any():
-            # Dilation on the rows the stroke touched (with one row of slack): a full-canvas
-            # pass at 4k costs more than the raster itself.
-            hit = np.flatnonzero(covered.any(axis=1))
-            lo_row, hi_row = max(int(hit[0]) - 1, 0), min(int(hit[-1]) + 2, n)
-            result[lo_row:hi_row] = dilate(result[lo_row:hi_row], covered[lo_row:hi_row])
+            # Dilation on the texels around the stroke (with one of slack on each side): a
+            # full-canvas pass at 4k costs more than the raster itself.
+            window = []
+            for axis in (1, 0):
+                hit = np.flatnonzero(covered.any(axis=axis))
+                window.append(slice(max(int(hit[0]) - 1, 0), min(int(hit[-1]) + 2, n)))
+            window = tuple(window)
+            result[window] = dilate(result[window], covered[window])
     return (result * float(stroke.opacity)).astype(np.float32)
 
 

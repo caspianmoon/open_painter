@@ -2,8 +2,10 @@
 
 import asyncio
 import hashlib
+import json
 import secrets
 import sys
+from pathlib import Path
 
 import httpx
 from mcp import ClientSession
@@ -37,13 +39,8 @@ async def check(origin):
                 async with ClientSession(r, w) as session:
                     await session.initialize()
                     names = [t.name for t in (await session.list_tools()).tools]
-                    assert set(names) == {
-                        "connection_status",
-                        "list_materials",
-                        "create_texture",
-                        "preview_texture",
-                        "simulate_aging",
-                    }
+                    table = Path(__file__).resolve().with_name("tools.json")
+                    assert names == list(json.loads(table.read_text())), names
                     offline = await session.call_tool(
                         "create_texture", {"recipe": {"material": "COPPER"}}
                     )
@@ -78,6 +75,23 @@ async def check(origin):
                             "status": "local-test"
                         }, str(done)[:160]
                         await ack
+                        task = asyncio.create_task(poll({}))
+                        await asyncio.sleep(0.65)
+                        result = asyncio.create_task(session.call_tool("render_view", {}))
+                        job = await asyncio.wait_for(task, 5)
+                        picture = {"mime": "image/jpeg", "data": "QUJD" * 200_000}
+                        ack = asyncio.create_task(
+                            poll({"id": job["id"], "result": {"image": picture}, "hello": True})
+                        )
+                        done = await result
+                        assert [b.type for b in done.content] == ["image", "text"], done.isError
+                        await ack
+                        # Without a request to answer, a device cannot send a large body.
+                        big = {"id": "x", "result": {"data": "x" * 100_000}}
+                        refused = await device_http.post(
+                            url, json=big, headers={"Authorization": "Bearer " + device}
+                        )
+                        assert refused.status_code == 413, refused.status_code
                     finally:
                         task.cancel()
                     print("RELAY_PASS", names, flush=True)

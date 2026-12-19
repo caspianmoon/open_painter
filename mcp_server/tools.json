@@ -1,354 +1,1985 @@
 {
-  "additionalProperties": false,
-  "properties": {
-    "color": {
-      "description": "sRGB hex color",
-      "pattern": "^#[0-9a-fA-F]{6}$",
-      "type": "string"
+  "connection_status": {
+    "description": "Check whether the paired Blender is connected, what it allows and any running job.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
     },
-    "environment": {
-      "default": "OUTDOOR_URBAN",
-      "enum": [
-        "INDOOR",
-        "STORAGE",
-        "HUMID_INTERIOR",
-        "OUTDOOR_URBAN",
-        "COASTAL",
-        "ARID",
-        "INDUSTRIAL",
-        "TROPICAL",
-        "ALPINE",
-        "UNDERGROUND"
-      ],
-      "type": "string"
+    "readOnly": true,
+    "destructive": false
+  },
+  "list_materials": {
+    "description": "List the swatch material catalog, climates and complete artist preset recipes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
     },
-    "events": {
-      "default": [],
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "enum": [
-              "REPAINT",
-              "CLEAN",
-              "RUST_REMOVAL",
-              "POLISH",
-              "PROTECTIVE_TREATMENT",
-              "WOOD_TREATMENT"
-            ],
-            "type": "string"
+    "readOnly": true,
+    "destructive": false
+  },
+  "simulate_aging": {
+    "description": "Simulate a swatch material's age locally. Returns numerical condition and wear.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "recipe": {
+          "type": "object",
+          "properties": {
+            "material": {
+              "type": "string",
+              "enum": [
+                "CARBON_STEEL",
+                "STAINLESS_STEEL",
+                "CAST_IRON",
+                "ALUMINUM",
+                "COPPER",
+                "BRASS",
+                "BRONZE",
+                "ZINC",
+                "GALVANIZED_STEEL",
+                "TITANIUM",
+                "OAK",
+                "PINE",
+                "WALNUT",
+                "MAHOGANY",
+                "PLYWOOD",
+                "MDF",
+                "TREATED_WOOD",
+                "ABS",
+                "PVC",
+                "POLYCARBONATE",
+                "POLYPROPYLENE",
+                "POLYETHYLENE",
+                "NYLON",
+                "RUBBER",
+                "SILICONE",
+                "CONCRETE",
+                "BRICK",
+                "PLASTER",
+                "MARBLE",
+                "GRANITE",
+                "CERAMIC",
+                "CANVAS",
+                "DENIM",
+                "WOOL",
+                "LEATHER"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "description": "sRGB hex color"
+            },
+            "paint": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "POWDER_COAT",
+                "OIL_PAINT",
+                "ACRYLIC_PAINT",
+                "POLYURETHANE_PAINT",
+                "ENAMEL"
+              ],
+              "default": "NONE"
+            },
+            "primer": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "EPOXY_PRIMER",
+                "ZINC_PRIMER"
+              ],
+              "default": "NONE"
+            },
+            "pattern": {
+              "type": "string",
+              "enum": [
+                "continuous",
+                "panels",
+                "boards",
+                "brick",
+                "hex"
+              ],
+              "default": "continuous"
+            },
+            "years": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 120,
+              "default": 0
+            },
+            "environment": {
+              "type": "string",
+              "enum": [
+                "INDOOR",
+                "STORAGE",
+                "HUMID_INTERIOR",
+                "OUTDOOR_URBAN",
+                "COASTAL",
+                "ARID",
+                "INDUSTRIAL",
+                "TROPICAL",
+                "ALPINE",
+                "UNDERGROUND"
+              ],
+              "default": "OUTDOOR_URBAN"
+            },
+            "usage": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "LIGHT",
+                "MODERATE",
+                "HEAVY",
+                "ABUSED"
+              ],
+              "default": "MODERATE"
+            },
+            "maintenance": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "OCCASIONAL",
+                "REGULAR",
+                "METICULOUS"
+              ],
+              "default": "OCCASIONAL"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "REPAINT",
+                      "CLEAN",
+                      "RUST_REMOVAL",
+                      "POLISH",
+                      "PROTECTIVE_TREATMENT",
+                      "WOOD_TREATMENT"
+                    ]
+                  }
+                },
+                "required": [
+                  "year",
+                  "action"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 12,
+              "default": []
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 42
+            },
+            "wear": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.45
+            },
+            "height_distance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.08,
+              "default": 0.012,
+              "description": "Displacement in metres per one-metre tile"
+            },
+            "occlusion": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 1
+            },
+            "peeling": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.25,
+              "description": "Raised curling lip on paint breaks"
+            },
+            "runoff": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0,
+              "description": "Directional rain stains drawn down from areas of damage"
+            },
+            "layers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "description": "sRGB hex color"
+                  },
+                  "roughness": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "metallic": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "opacity": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 1
+                  },
+                  "blend": {
+                    "type": "string",
+                    "enum": [
+                      "NORMAL",
+                      "MULTIPLY",
+                      "SCREEN",
+                      "OVERLAY",
+                      "SOFT_LIGHT",
+                      "DARKEN",
+                      "LIGHTEN",
+                      "DIFFERENCE"
+                    ],
+                    "default": "NORMAL"
+                  },
+                  "mask": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "grain",
+                      "chips",
+                      "scratches",
+                      "edges",
+                      "cavities",
+                      "stains",
+                      "veins",
+                      "cracks",
+                      "streaks",
+                      "flecks",
+                      "hammer",
+                      "stripes",
+                      "halftone",
+                      "rings",
+                      "brush"
+                    ],
+                    "default": "full"
+                  },
+                  "invert": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "repeats": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 48,
+                    "default": 8,
+                    "description": "Pattern frequency for decorative masks"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "vertical",
+                      "horizontal",
+                      "rising",
+                      "falling"
+                    ],
+                    "default": "vertical"
+                  },
+                  "threshold": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.99,
+                    "default": 0,
+                    "description": "Remove weak marks from this mask"
+                  },
+                  "height_gate": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "above",
+                      "below"
+                    ],
+                    "default": "all",
+                    "description": "Live selection from accumulated height below this layer"
+                  },
+                  "level": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 0.5
+                  },
+                  "feather": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 0.5,
+                    "default": 0.025
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 12,
+              "default": [],
+              "description": "Editable fills in bottom-to-top order"
+            },
+            "mesh_wear": {
+              "type": "boolean",
+              "default": false,
+              "description": "Add edge and dirt generators driven by local baked AO and curvature"
+            },
+            "normal": {
+              "type": "string",
+              "enum": [
+                "OpenGL",
+                "DirectX"
+              ],
+              "default": "OpenGL"
+            },
+            "resolution": {
+              "type": "integer",
+              "enum": [
+                256,
+                512,
+                1024
+              ],
+              "default": 512
+            }
           },
-          "year": {
-            "maximum": 120,
-            "minimum": 0,
-            "type": "number"
-          }
-        },
-        "required": [
-          "year",
-          "action"
-        ],
-        "type": "object"
+          "required": [
+            "material"
+          ],
+          "additionalProperties": false
+        }
       },
-      "maxItems": 12,
-      "type": "array"
+      "required": [
+        "recipe"
+      ],
+      "additionalProperties": false
     },
-    "height_distance": {
-      "default": 0.012,
-      "description": "Displacement in metres per one-metre tile",
-      "maximum": 0.08,
-      "minimum": 0,
-      "type": "number"
+    "readOnly": true,
+    "destructive": false
+  },
+  "preview_texture": {
+    "description": "Show a 256 px swatch in the artist's local Blender workshop. No pixels leave Blender.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "recipe": {
+          "type": "object",
+          "properties": {
+            "material": {
+              "type": "string",
+              "enum": [
+                "CARBON_STEEL",
+                "STAINLESS_STEEL",
+                "CAST_IRON",
+                "ALUMINUM",
+                "COPPER",
+                "BRASS",
+                "BRONZE",
+                "ZINC",
+                "GALVANIZED_STEEL",
+                "TITANIUM",
+                "OAK",
+                "PINE",
+                "WALNUT",
+                "MAHOGANY",
+                "PLYWOOD",
+                "MDF",
+                "TREATED_WOOD",
+                "ABS",
+                "PVC",
+                "POLYCARBONATE",
+                "POLYPROPYLENE",
+                "POLYETHYLENE",
+                "NYLON",
+                "RUBBER",
+                "SILICONE",
+                "CONCRETE",
+                "BRICK",
+                "PLASTER",
+                "MARBLE",
+                "GRANITE",
+                "CERAMIC",
+                "CANVAS",
+                "DENIM",
+                "WOOL",
+                "LEATHER"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "description": "sRGB hex color"
+            },
+            "paint": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "POWDER_COAT",
+                "OIL_PAINT",
+                "ACRYLIC_PAINT",
+                "POLYURETHANE_PAINT",
+                "ENAMEL"
+              ],
+              "default": "NONE"
+            },
+            "primer": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "EPOXY_PRIMER",
+                "ZINC_PRIMER"
+              ],
+              "default": "NONE"
+            },
+            "pattern": {
+              "type": "string",
+              "enum": [
+                "continuous",
+                "panels",
+                "boards",
+                "brick",
+                "hex"
+              ],
+              "default": "continuous"
+            },
+            "years": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 120,
+              "default": 0
+            },
+            "environment": {
+              "type": "string",
+              "enum": [
+                "INDOOR",
+                "STORAGE",
+                "HUMID_INTERIOR",
+                "OUTDOOR_URBAN",
+                "COASTAL",
+                "ARID",
+                "INDUSTRIAL",
+                "TROPICAL",
+                "ALPINE",
+                "UNDERGROUND"
+              ],
+              "default": "OUTDOOR_URBAN"
+            },
+            "usage": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "LIGHT",
+                "MODERATE",
+                "HEAVY",
+                "ABUSED"
+              ],
+              "default": "MODERATE"
+            },
+            "maintenance": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "OCCASIONAL",
+                "REGULAR",
+                "METICULOUS"
+              ],
+              "default": "OCCASIONAL"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "REPAINT",
+                      "CLEAN",
+                      "RUST_REMOVAL",
+                      "POLISH",
+                      "PROTECTIVE_TREATMENT",
+                      "WOOD_TREATMENT"
+                    ]
+                  }
+                },
+                "required": [
+                  "year",
+                  "action"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 12,
+              "default": []
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 42
+            },
+            "wear": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.45
+            },
+            "height_distance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.08,
+              "default": 0.012,
+              "description": "Displacement in metres per one-metre tile"
+            },
+            "occlusion": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 1
+            },
+            "peeling": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.25,
+              "description": "Raised curling lip on paint breaks"
+            },
+            "runoff": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0,
+              "description": "Directional rain stains drawn down from areas of damage"
+            },
+            "layers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "description": "sRGB hex color"
+                  },
+                  "roughness": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "metallic": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "opacity": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 1
+                  },
+                  "blend": {
+                    "type": "string",
+                    "enum": [
+                      "NORMAL",
+                      "MULTIPLY",
+                      "SCREEN",
+                      "OVERLAY",
+                      "SOFT_LIGHT",
+                      "DARKEN",
+                      "LIGHTEN",
+                      "DIFFERENCE"
+                    ],
+                    "default": "NORMAL"
+                  },
+                  "mask": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "grain",
+                      "chips",
+                      "scratches",
+                      "edges",
+                      "cavities",
+                      "stains",
+                      "veins",
+                      "cracks",
+                      "streaks",
+                      "flecks",
+                      "hammer",
+                      "stripes",
+                      "halftone",
+                      "rings",
+                      "brush"
+                    ],
+                    "default": "full"
+                  },
+                  "invert": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "repeats": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 48,
+                    "default": 8,
+                    "description": "Pattern frequency for decorative masks"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "vertical",
+                      "horizontal",
+                      "rising",
+                      "falling"
+                    ],
+                    "default": "vertical"
+                  },
+                  "threshold": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.99,
+                    "default": 0,
+                    "description": "Remove weak marks from this mask"
+                  },
+                  "height_gate": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "above",
+                      "below"
+                    ],
+                    "default": "all",
+                    "description": "Live selection from accumulated height below this layer"
+                  },
+                  "level": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 0.5
+                  },
+                  "feather": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 0.5,
+                    "default": 0.025
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 12,
+              "default": [],
+              "description": "Editable fills in bottom-to-top order"
+            },
+            "mesh_wear": {
+              "type": "boolean",
+              "default": false,
+              "description": "Add edge and dirt generators driven by local baked AO and curvature"
+            },
+            "normal": {
+              "type": "string",
+              "enum": [
+                "OpenGL",
+                "DirectX"
+              ],
+              "default": "OpenGL"
+            },
+            "resolution": {
+              "type": "integer",
+              "enum": [
+                256,
+                512,
+                1024
+              ],
+              "default": 512
+            }
+          },
+          "required": [
+            "material"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "recipe"
+      ],
+      "additionalProperties": false
     },
-    "layers": {
-      "default": [],
-      "description": "Editable fills in bottom-to-top order",
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "blend": {
-            "default": "NORMAL",
+    "readOnly": false,
+    "destructive": false
+  },
+  "create_texture": {
+    "description": "Create a local seamless swatch: PBR PNGs, ORM, 16-bit height and an editable .openpaintmaterial. This does not follow a mesh. To texture a model, use create_texture_set, bake_maps and edit_stack.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "recipe": {
+          "type": "object",
+          "properties": {
+            "material": {
+              "type": "string",
+              "enum": [
+                "CARBON_STEEL",
+                "STAINLESS_STEEL",
+                "CAST_IRON",
+                "ALUMINUM",
+                "COPPER",
+                "BRASS",
+                "BRONZE",
+                "ZINC",
+                "GALVANIZED_STEEL",
+                "TITANIUM",
+                "OAK",
+                "PINE",
+                "WALNUT",
+                "MAHOGANY",
+                "PLYWOOD",
+                "MDF",
+                "TREATED_WOOD",
+                "ABS",
+                "PVC",
+                "POLYCARBONATE",
+                "POLYPROPYLENE",
+                "POLYETHYLENE",
+                "NYLON",
+                "RUBBER",
+                "SILICONE",
+                "CONCRETE",
+                "BRICK",
+                "PLASTER",
+                "MARBLE",
+                "GRANITE",
+                "CERAMIC",
+                "CANVAS",
+                "DENIM",
+                "WOOL",
+                "LEATHER"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "description": "sRGB hex color"
+            },
+            "paint": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "POWDER_COAT",
+                "OIL_PAINT",
+                "ACRYLIC_PAINT",
+                "POLYURETHANE_PAINT",
+                "ENAMEL"
+              ],
+              "default": "NONE"
+            },
+            "primer": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "EPOXY_PRIMER",
+                "ZINC_PRIMER"
+              ],
+              "default": "NONE"
+            },
+            "pattern": {
+              "type": "string",
+              "enum": [
+                "continuous",
+                "panels",
+                "boards",
+                "brick",
+                "hex"
+              ],
+              "default": "continuous"
+            },
+            "years": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 120,
+              "default": 0
+            },
+            "environment": {
+              "type": "string",
+              "enum": [
+                "INDOOR",
+                "STORAGE",
+                "HUMID_INTERIOR",
+                "OUTDOOR_URBAN",
+                "COASTAL",
+                "ARID",
+                "INDUSTRIAL",
+                "TROPICAL",
+                "ALPINE",
+                "UNDERGROUND"
+              ],
+              "default": "OUTDOOR_URBAN"
+            },
+            "usage": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "LIGHT",
+                "MODERATE",
+                "HEAVY",
+                "ABUSED"
+              ],
+              "default": "MODERATE"
+            },
+            "maintenance": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "OCCASIONAL",
+                "REGULAR",
+                "METICULOUS"
+              ],
+              "default": "OCCASIONAL"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "REPAINT",
+                      "CLEAN",
+                      "RUST_REMOVAL",
+                      "POLISH",
+                      "PROTECTIVE_TREATMENT",
+                      "WOOD_TREATMENT"
+                    ]
+                  }
+                },
+                "required": [
+                  "year",
+                  "action"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 12,
+              "default": []
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 42
+            },
+            "wear": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.45
+            },
+            "height_distance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.08,
+              "default": 0.012,
+              "description": "Displacement in metres per one-metre tile"
+            },
+            "occlusion": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 1
+            },
+            "peeling": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.25,
+              "description": "Raised curling lip on paint breaks"
+            },
+            "runoff": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0,
+              "description": "Directional rain stains drawn down from areas of damage"
+            },
+            "layers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 48,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$",
+                    "description": "sRGB hex color"
+                  },
+                  "roughness": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "metallic": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "opacity": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 1
+                  },
+                  "blend": {
+                    "type": "string",
+                    "enum": [
+                      "NORMAL",
+                      "MULTIPLY",
+                      "SCREEN",
+                      "OVERLAY",
+                      "SOFT_LIGHT",
+                      "DARKEN",
+                      "LIGHTEN",
+                      "DIFFERENCE"
+                    ],
+                    "default": "NORMAL"
+                  },
+                  "mask": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "grain",
+                      "chips",
+                      "scratches",
+                      "edges",
+                      "cavities",
+                      "stains",
+                      "veins",
+                      "cracks",
+                      "streaks",
+                      "flecks",
+                      "hammer",
+                      "stripes",
+                      "halftone",
+                      "rings",
+                      "brush"
+                    ],
+                    "default": "full"
+                  },
+                  "invert": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "repeats": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 48,
+                    "default": 8,
+                    "description": "Pattern frequency for decorative masks"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "vertical",
+                      "horizontal",
+                      "rising",
+                      "falling"
+                    ],
+                    "default": "vertical"
+                  },
+                  "threshold": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.99,
+                    "default": 0,
+                    "description": "Remove weak marks from this mask"
+                  },
+                  "height_gate": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "above",
+                      "below"
+                    ],
+                    "default": "all",
+                    "description": "Live selection from accumulated height below this layer"
+                  },
+                  "level": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 0.5
+                  },
+                  "feather": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 0.5,
+                    "default": 0.025
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 12,
+              "default": [],
+              "description": "Editable fills in bottom-to-top order"
+            },
+            "mesh_wear": {
+              "type": "boolean",
+              "default": false,
+              "description": "Add edge and dirt generators driven by local baked AO and curvature"
+            },
+            "normal": {
+              "type": "string",
+              "enum": [
+                "OpenGL",
+                "DirectX"
+              ],
+              "default": "OpenGL"
+            },
+            "resolution": {
+              "type": "integer",
+              "enum": [
+                256,
+                512,
+                1024
+              ],
+              "default": 512
+            }
+          },
+          "required": [
+            "material"
+          ],
+          "additionalProperties": false
+        },
+        "apply_to_set": {
+          "type": "boolean",
+          "default": false,
+          "description": "Append a new editable folder in the authorized texture set. Requires local opt-in."
+        }
+      },
+      "required": [
+        "recipe"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "inspect_scene": {
+    "description": "List the scene's meshes, sizes, UV maps and material slots, plus every texture set with its assignments, baked maps and layer count.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "create_texture_set": {
+    "description": "Create a texture set on UV-unwrapped meshes and make it the edited set. The meshes' existing materials stay in the file.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "512",
+            "1024",
+            "2048",
+            "4096",
+            "8192"
+          ],
+          "default": "1024"
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "default": 0
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "name",
+        "objects"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "configure_texture_set": {
+    "description": "Choose the edited texture set, its resolution or its evaluator. LIVE draws the stack on the GPU at once. CPU is slower but needs far less memory: use it for deep stacks and for 4096 and up. Work at 1024 and export at 4096.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "texture_set": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "512",
+            "1024",
+            "2048",
+            "4096",
+            "8192"
+          ]
+        },
+        "evaluation": {
+          "type": "string",
+          "enum": [
+            "LIVE",
+            "CPU"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "list_parts": {
+    "description": "List the separate parts (connected shells) of the set's meshes with world center and size, to decide what each one is made of.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "min_size": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000.0,
+          "description": "Skip parts whose largest side is smaller"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "default": 500
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "tag_parts": {
+    "description": "Name groups of parts. Each tag becomes a face attribute op_tag_<name> that a mask reads with source MESH and mesh {kind: ATTRIBUTE, attribute: op_tag_<name>}. Geometry and UVs do not change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,40}$"
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Object name, or * for all",
+                      "maxLength": 120
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Part number or range, such as 12 or 4-9"
+                      },
+                      "minItems": 0,
+                      "maxItems": 4000
+                    },
+                    "bounds_min": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -1000000.0,
+                        "maximum": 1000000.0
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "bounds_max": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -1000000.0,
+                        "maximum": 1000000.0
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "facing": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -1000000.0,
+                        "maximum": 1000000.0
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "Keep faces toward this direction"
+                    },
+                    "angle": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 180,
+                      "description": "Degrees around facing",
+                      "default": 45
+                    },
+                    "exclude": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "object"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 256,
+                "description": "Applied in order. Omit parts to select every part."
+              }
+            },
+            "required": [
+              "name",
+              "rules"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "tags"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "bake_maps": {
+    "description": "Bake mesh maps from the model for edge wear, dirt, dust, runoff and gradients. They are baked at the set's resolution: use the size you will export, or thin parts pick up their neighbours in the UV layout. The set can go back to a smaller working size afterwards. Runs as a job: follow it with job_status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "maps": {
+          "type": "array",
+          "items": {
+            "type": "string",
             "enum": [
               "NORMAL",
-              "MULTIPLY",
-              "SCREEN",
-              "OVERLAY",
-              "SOFT_LIGHT",
-              "DARKEN",
-              "LIGHTEN",
-              "DIFFERENCE"
-            ],
-            "type": "string"
+              "AO",
+              "CURVATURE",
+              "POSITION",
+              "WORLD_NORMAL",
+              "OBJECT_NORMAL",
+              "MATERIAL_ID",
+              "OBJECT_ID",
+              "UV_ISLAND",
+              "UV_BORDER",
+              "THICKNESS",
+              "MEAN_CURVATURE",
+              "SELECTION",
+              "BEVEL_NORMAL",
+              "BEVEL_MASK"
+            ]
           },
-          "color": {
-            "description": "sRGB hex color",
-            "pattern": "^#[0-9a-fA-F]{6}$",
-            "type": "string"
-          },
-          "direction": {
-            "default": "vertical",
-            "enum": [
-              "vertical",
-              "horizontal",
-              "rising",
-              "falling"
-            ],
-            "type": "string"
-          },
-          "feather": {
-            "default": 0.025,
-            "maximum": 0.5,
-            "minimum": 0.001,
-            "type": "number"
-          },
-          "height": {
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "height_gate": {
-            "default": "all",
-            "description": "Live selection from accumulated height below this layer",
-            "enum": [
-              "all",
-              "above",
-              "below"
-            ],
-            "type": "string"
-          },
-          "invert": {
-            "default": false,
-            "type": "boolean"
-          },
-          "level": {
-            "default": 0.5,
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "mask": {
-            "default": "full",
-            "enum": [
-              "full",
-              "grain",
-              "chips",
-              "scratches",
-              "edges",
-              "cavities",
-              "stains",
-              "veins",
-              "cracks",
-              "streaks",
-              "flecks",
-              "hammer",
-              "stripes",
-              "halftone",
-              "rings",
-              "brush"
-            ],
-            "type": "string"
-          },
-          "metallic": {
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "name": {
-            "maxLength": 48,
-            "minLength": 1,
-            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-            "type": "string"
-          },
-          "opacity": {
-            "default": 1,
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "repeats": {
-            "default": 8,
-            "description": "Pattern frequency for decorative masks",
-            "maximum": 48,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "roughness": {
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "threshold": {
-            "default": 0,
-            "description": "Remove weak marks from this mask",
-            "maximum": 0.99,
-            "minimum": 0,
-            "type": "number"
-          }
+          "minItems": 1,
+          "maxItems": 15
         },
-        "required": [
-          "name"
-        ],
-        "type": "object"
+        "settings": {
+          "type": "object",
+          "description": "Bake fields; see describe_fields topic 'bake'"
+        }
       },
-      "maxItems": 12,
-      "type": "array"
-    },
-    "maintenance": {
-      "default": "OCCASIONAL",
-      "enum": [
-        "NONE",
-        "OCCASIONAL",
-        "REGULAR",
-        "METICULOUS"
+      "required": [
+        "maps"
       ],
-      "type": "string"
+      "additionalProperties": false
     },
-    "material": {
-      "enum": [
-        "CARBON_STEEL",
-        "STAINLESS_STEEL",
-        "CAST_IRON",
-        "ALUMINUM",
-        "COPPER",
-        "BRASS",
-        "BRONZE",
-        "ZINC",
-        "GALVANIZED_STEEL",
-        "TITANIUM",
-        "OAK",
-        "PINE",
-        "WALNUT",
-        "MAHOGANY",
-        "PLYWOOD",
-        "MDF",
-        "TREATED_WOOD",
-        "ABS",
-        "PVC",
-        "POLYCARBONATE",
-        "POLYPROPYLENE",
-        "POLYETHYLENE",
-        "NYLON",
-        "RUBBER",
-        "SILICONE",
-        "CONCRETE",
-        "BRICK",
-        "PLASTER",
-        "MARBLE",
-        "GRANITE",
-        "CERAMIC",
-        "CANVAS",
-        "DENIM",
-        "WOOL",
-        "LEATHER"
-      ],
-      "type": "string"
-    },
-    "mesh_wear": {
-      "default": false,
-      "description": "Add edge and dirt generators driven by local baked AO and curvature",
-      "type": "boolean"
-    },
-    "normal": {
-      "default": "OpenGL",
-      "enum": [
-        "OpenGL",
-        "DirectX"
-      ],
-      "type": "string"
-    },
-    "occlusion": {
-      "default": 1,
-      "maximum": 1,
-      "minimum": 0,
-      "type": "number"
-    },
-    "paint": {
-      "default": "NONE",
-      "enum": [
-        "NONE",
-        "POWDER_COAT",
-        "OIL_PAINT",
-        "ACRYLIC_PAINT",
-        "POLYURETHANE_PAINT",
-        "ENAMEL"
-      ],
-      "type": "string"
-    },
-    "pattern": {
-      "default": "continuous",
-      "enum": [
-        "continuous",
-        "panels",
-        "boards",
-        "brick",
-        "hex"
-      ],
-      "type": "string"
-    },
-    "peeling": {
-      "default": 0.25,
-      "description": "Raised curling lip on paint breaks",
-      "maximum": 1,
-      "minimum": 0,
-      "type": "number"
-    },
-    "primer": {
-      "default": "NONE",
-      "enum": [
-        "NONE",
-        "EPOXY_PRIMER",
-        "ZINC_PRIMER"
-      ],
-      "type": "string"
-    },
-    "resolution": {
-      "default": 512,
-      "enum": [
-        256,
-        512,
-        1024
-      ],
-      "type": "integer"
-    },
-    "runoff": {
-      "default": 0,
-      "description": "Directional rain stains drawn down from areas of damage",
-      "maximum": 1,
-      "minimum": 0,
-      "type": "number"
-    },
-    "seed": {
-      "default": 42,
-      "maximum": 2147483647,
-      "minimum": 0,
-      "type": "integer"
-    },
-    "usage": {
-      "default": "MODERATE",
-      "enum": [
-        "NONE",
-        "LIGHT",
-        "MODERATE",
-        "HEAVY",
-        "ABUSED"
-      ],
-      "type": "string"
-    },
-    "wear": {
-      "default": 0.45,
-      "maximum": 1,
-      "minimum": 0,
-      "type": "number"
-    },
-    "years": {
-      "default": 0,
-      "maximum": 120,
-      "minimum": 0,
-      "type": "number"
-    }
+    "readOnly": false,
+    "destructive": false
   },
-  "required": [
-    "material"
-  ],
-  "type": "object"
+  "get_material": {
+    "description": "Read the edited set's layer stack, or one layer with every changed field.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "search_library": {
+    "description": "Search smart materials, effects and modules, or inspect one by asset_id. Insert them with author_material insert_asset.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "asset_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 80,
+          "default": 20
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "describe_fields": {
+    "description": "List the fields, types, ranges and choices for a topic. Read 'operations' before edit_stack and 'commands' before author_material.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "enum": [
+            "layer",
+            "channel",
+            "mask",
+            "effect",
+            "text",
+            "mesh",
+            "influence",
+            "surface",
+            "bake",
+            "export",
+            "stroke",
+            "aging",
+            "actions",
+            "catalogs",
+            "operations",
+            "commands"
+          ]
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "author_material": {
+    "description": "Apply high-level authoring commands: physically scaled surfaces with paint loss, smart materials, bands, scene-aware masks and anchors. One atomic change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "op"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Limit the change to this folder"
+        }
+      },
+      "required": [
+        "summary",
+        "commands"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "edit_stack": {
+    "description": "Edit any layer, channel, mask, filter, text or decal of the set. One atomic change: if any operation fails, nothing changes. New items take an id such as new:rust and keep that name for the session.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "add_layer",
+                  "add_decal",
+                  "add_mask",
+                  "add_effect",
+                  "set",
+                  "move",
+                  "duplicate",
+                  "remove",
+                  "set_surface"
+                ]
+              }
+            },
+            "description": "One edit. describe_fields topic 'operations' lists the fields of each op."
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "summary",
+        "operations"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": true
+  },
+  "paint_strokes": {
+    "description": "Paint brush strokes on the surface of the model as editable vector strokes, on a new paint layer or as the mask of an existing layer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "New paint layer, such as new:drips, or an earlier one"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mask_layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Paint a mask on this layer instead"
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -1000000.0,
+                    "maximum": 1000000.0
+                  },
+                  "minItems": 3,
+                  "maxItems": 4
+                },
+                "minItems": 1,
+                "maxItems": 2000,
+                "description": "World positions with optional pressure. Each snaps to the nearest surface."
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.0001,
+                "maximum": 10,
+                "description": "Scene units"
+              },
+              "hardness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "flow": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "spacing": {
+                "type": "number",
+                "minimum": 0.02,
+                "maximum": 2,
+                "description": "Fraction of the radius"
+              },
+              "jitter": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "blend": {
+                "type": "string",
+                "enum": [
+                  "PAINT",
+                  "ERASE"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "description": "sRGB hex color",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "roughness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "metallic": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "points",
+              "radius"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 400
+        }
+      },
+      "required": [
+        "id",
+        "strokes"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "age_material": {
+    "description": "Age the model's material with the physical simulation: what it is made of, its coats, years, climate, use and care. Builds or re-drives an editable Material Aging folder.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "APPLY",
+            "REBUILD",
+            "REMOVE"
+          ],
+          "default": "APPLY"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Aging fields; see describe_fields topic 'aging'"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "run_action": {
+    "description": "Run another Open Painter action on a layer, mask or object: geometry effects such as moss, rust flakes and welds, graph templates, modules, anchors, layer caches, scene field presets, physical scale and the bake check.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "geometry_effect",
+            "graph_template",
+            "layer_cache",
+            "mask",
+            "anchor",
+            "module_insert",
+            "module_update",
+            "module_detach",
+            "physical_scale",
+            "scene_field_preset",
+            "bake_doctor"
+          ]
+        },
+        "layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "mask": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "object": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "values": {
+          "type": "object",
+          "description": "The action's fields; see describe_fields topic 'actions'"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": true
+  },
+  "render_view": {
+    "description": "Render the textured model from any side, or show one finished channel (map), one baked mesh map (baked) or where one layer applies (mask_layer). Returns the picture when the artist allows previews to be shared; otherwise it stays on their computer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "FRONT",
+            "BACK",
+            "LEFT",
+            "RIGHT",
+            "TOP",
+            "FRONT_RIGHT",
+            "FRONT_LEFT",
+            "BACK_RIGHT",
+            "BACK_LEFT"
+          ],
+          "default": "FRONT_RIGHT"
+        },
+        "location": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000000.0,
+            "maximum": 1000000.0
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "target": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000000.0,
+            "maximum": 1000000.0
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "lens": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 300,
+          "default": 50
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1600,
+          "default": 960
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1600,
+          "default": 960
+        },
+        "lighting": {
+          "type": "string",
+          "enum": [
+            "STUDIO",
+            "DAYLIGHT",
+            "OVERCAST"
+          ],
+          "default": "STUDIO"
+        },
+        "engine": {
+          "type": "string",
+          "enum": [
+            "EEVEE",
+            "CYCLES"
+          ],
+          "default": "EEVEE"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512,
+          "default": 32
+        },
+        "ground": {
+          "type": "boolean",
+          "default": true
+        },
+        "hide": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "map": {
+          "type": "string",
+          "enum": [
+            "BASE_COLOR",
+            "ROUGHNESS",
+            "METALLIC",
+            "NORMAL",
+            "HEIGHT",
+            "AO",
+            "EMISSION",
+            "OPACITY"
+          ]
+        },
+        "baked": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "AO",
+            "CURVATURE",
+            "POSITION",
+            "WORLD_NORMAL",
+            "OBJECT_NORMAL",
+            "MATERIAL_ID",
+            "OBJECT_ID",
+            "UV_ISLAND",
+            "UV_BORDER",
+            "THICKNESS",
+            "MEAN_CURVATURE",
+            "SELECTION",
+            "BEVEL_NORMAL",
+            "BEVEL_MASK"
+          ]
+        },
+        "mask_layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Show this layer's mask in white"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "export_textures": {
+    "description": "Export the set's finished maps to the artist's Open Painter folder. Runs as a job.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": [
+            "BLENDER",
+            "UNREAL",
+            "UNITY",
+            "GODOT",
+            "GLTF",
+            "UNITY_URP",
+            "UNITY_HDRP",
+            "CUSTOM"
+          ],
+          "default": "BLENDER"
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "SET",
+            "512",
+            "1024",
+            "2048",
+            "4096",
+            "8192"
+          ],
+          "default": "SET"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Export fields; see describe_fields topic 'export'"
+        },
+        "editable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also save the stack as .openpaintmaterial"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "job_status": {
+    "description": "Check the running or last bake, export or render job.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "undo_change": {
+    "description": "Undo this session's last change to the stack.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  }
 }

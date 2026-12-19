@@ -1,4 +1,4 @@
-"""Export the declarative tool schema. The public service receives no engine code."""
+"""Export the declarative tool table. The public service receives no engine code."""
 
 import json
 import shutil
@@ -12,9 +12,9 @@ PUBLIC = ("__init__.py", "requirements.txt", "server.py", "index.html", "tools.j
 
 def manifest():
     sys.path.insert(0, str(ROOT / "src"))
-    from open_painter.studio.recipe import SCHEMA
+    from open_painter.studio.contract import public
 
-    return json.dumps(SCHEMA, indent=2, sort_keys=True) + "\n"
+    return json.dumps(public(), indent=2) + "\n"
 
 
 if __name__ == "__main__":

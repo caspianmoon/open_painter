@@ -7,6 +7,8 @@ their own image revision. Eviction never removes editable Blender images.
 Decoded pixels are straight colour, like the shader's Image Texture node, and
 finite: inf/NaN texels from other bakers' EXR/HDR files read as 1/0.
 """
+import weakref
+
 import numpy as np
 from ..core import image_manager
 from ..utils.logging import logger
@@ -14,6 +16,9 @@ from .resource_keys import image_key
 from . import metrics
 
 _reported = set()
+# Decoded arrays some job still holds. The shared allowance may have evicted one that another
+# channel, evaluated beside it, keeps for its own strips: that channel's array serves both.
+_live = weakref.WeakValueDictionary()
 
 
 def _sanitise(value, image):
@@ -81,12 +86,17 @@ class ImageSnapshots(dict):
         if key in self.resources:
             metrics.count('decoded_image_reuses')
             return self.resources[key]
+        value = _live.get(key)
+        if value is not None:
+            metrics.count('decoded_image_reuses')
+            self.resources[key] = value
+            return value
         # A dirty-region detector may already own a fresh native canvas read.
         value = self.get(image.as_pointer())
         value = image_manager.pixels(image) if value is None else value.copy()
         value = _decode(value, image, linear)
         value.flags.writeable = False
-        self.resources[key] = value
+        self.resources[key] = _live[key] = value
         metrics.count('decoded_image_bytes', value.nbytes)
         return value
 
