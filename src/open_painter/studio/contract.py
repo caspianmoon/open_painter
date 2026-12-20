@@ -272,7 +272,39 @@ STROKE = obj(
         roughness=number(0, 1),
         metallic=number(0, 1),
         height=number(0, 1),
+        ao=number(0, 1),
+        opacity_value=number(0, 1, "Opacity channel, independent of brush opacity"),
+        emission=COLOR,
+        normal=array(number(0, 1), 3, 3, "Encoded tangent-space RGB, flat is [0.5, 0.5, 1]"),
     ),
+    ("points", "radius"),
+)
+
+
+PATH_FIELDS = dict(
+    points=array(
+        array(number(-1e6, 1e6), 4, 3),
+        512,
+        2,
+        "World XYZ, optional fourth value scales width from 0 to 4",
+    ),
+    radius=STROKE["properties"]["radius"],
+    curve=choice("LINEAR", "SMOOTH"),
+    closed=BOOL,
+    pattern=choice("LINE", "DASHES", "DOTS"),
+    pitch=number(2, 256, "Repeat distance in brush radii, default 8"),
+    duty=number(0.01, 1, "Dash length as a fraction of pitch before round caps, default 0.5"),
+    phase=number(0, 1, "Shift repeats by a fraction of the pitch"),
+    offset=number(-64, 64, "Sideways distance in radii"),
+    separation=number(0, 128, "Two parallel rows this many radii apart, 0 for a single row"),
+    taper_start=number(0, 1, "Fraction of the open path to taper at the start"),
+    taper_end=number(0, 1, "Fraction of the open path to taper at the end"),
+)
+PATH = obj(
+    {
+        **{k: v for k, v in STROKE["properties"].items() if k not in ("spacing", "jitter")},
+        **PATH_FIELDS,
+    },
     ("points", "radius"),
 )
 
@@ -501,6 +533,75 @@ TOOLS = {
             ("id", "strokes"),
         ),
         grant="SET",
+    ),
+    "paint_paths": tool(
+        "Create editable surface paths for seams, stitching, rivets or stripes. Use SMOOTH "
+        "or LINEAR curves. Only supplied channels are painted, defaulting to base color. "
+        "Returns stroke IDs for edit_path. Requires Open Painter 0.18 or newer.",
+        obj(
+            dict(
+                id=dict(
+                    ID, description="new:alias or an earlier paint destination from this session"
+                ),
+                name=NAME,
+                mask_layer=ID,
+                paths=array(PATH, 64, 1),
+            ),
+            ("id", "paths"),
+        ),
+        grant="SET",
+    ),
+    "edit_path": tool(
+        "Reshape or restyle one path created in this session, preserving its brush and channels. "
+        "Omitted settings stay unchanged. Returns the resulting path. Requires Open Painter 0.18 or newer.",
+        obj(dict(stroke=ID, changes=obj(PATH_FIELDS)), ("stroke", "changes")),
+        grant="SET",
+    ),
+    "measure_material": tool(
+        "Measure channels on assigned UV texels in Blender, optionally compare with a layer or "
+        "folder hidden. Reports mask coverage before layer opacity, channel statistics (linear "
+        "luminance for colors, tilt for normals) and fraction changed by more than 1/255. "
+        "Requires Share previews and Open Painter 0.18 or newer.",
+        obj(
+            dict(
+                channels=array(choice(*CHANNELS), 8, 1),
+                layer=ID,
+                bounds=array(number(0, 1), 4, 4, "UV left, bottom, right, top"),
+                size=choice("128", "256", "512", default="256"),
+            ),
+            ("channels",),
+        ),
+        grant="ANY",
+        read=True,
+    ),
+    "weather_relief": tool(
+        "Follow painted or procedural height and normal detail with an editable folder for "
+        "rim wear, recess deposits and AO. Publishes the stack through the source layer. "
+        "No mesh bake needed. Requires Open Painter 0.18 or newer.",
+        obj(
+            dict(
+                layer=ID,
+                finish=choice("STEEL", "BRASS", "COPPER", "LEATHER", "CERAMIC", "STONE"),
+                radius=number(0.5, 16, "Reach in texture pixels, default 3"),
+                wear=number(0, 1),
+                deposit=number(0, 1),
+                occlusion=number(0, 1),
+                fine=number(0, 1, "Balance broad edges with fine ones"),
+                breakup=number(0, 1),
+                seed=integer(0, 1000000),
+            ),
+            ("layer",),
+        ),
+        grant="SET",
+    ),
+    "aging_timeline": tool(
+        "Inspect the set's current simulated history at up to twelve dates without editing. "
+        "Returns physical and art-directed amounts. To control custom layers use edit_stack "
+        "with a GENERATOR mask, generator AGE and age_signal set to an outcome key. "
+        "Requires Open Painter 0.18 or newer.",
+        obj(dict(years=array(number(0, 200), 12, 1, "Dates between birth and the current age"))),
+        grant="SET",
+        read=True,
     ),
     "age_material": tool(
         "Age the model's material with the physical simulation: what it is made of, its coats, "

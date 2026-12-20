@@ -111,6 +111,9 @@ def _stroke_records(data):
             raise ValueError('Invalid smart material stroke anchors.')
         if not np.isfinite(samples).all():
             raise ValueError('Invalid smart material stroke samples.')
+        if record.get('path_data'):
+            from ..painting import surface_path
+            surface_path.decode(record['path_data'])
         from types import SimpleNamespace
         from ..painting.payload import decode
         decode(SimpleNamespace(dab_payload=record.get('dab_payload', '')), len(samples))

@@ -152,6 +152,40 @@ def steps():
     shot = REPORT.with_suffix('.png')
     bpy.ops.screen.screenshot(filepath=str(shot))
     report['screenshot'] = str(shot)
+    from open_painter.ui import path_tool
+    settings.radius = .025
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        assert bpy.ops.open_painter.draw_path('INVOKE_DEFAULT') == {'RUNNING_MODAL'}
+    yield .25
+    for x, y in ((cx-65, cy), (cx, cy+50), (cx+65, cy)):
+        mouse('LEFTMOUSE', 'PRESS', x, y)
+        mouse('LEFTMOUSE', 'RELEASE', x, y)
+        yield .12
+    assert len(path_tool._running._draft.points) == 3
+    mouse('D', 'PRESS', cx, cy)
+    mouse('D', 'RELEASE', cx, cy)
+    mouse('RET', 'PRESS', cx, cy)
+    mouse('RET', 'RELEASE', cx, cy)
+    yield .5
+    assert path_tool._running is None
+    data = json.loads(scene.open_painter.strokes[-1].path_data)
+    assert data['pattern'] == 'DASHES' and len(data['points']) == 3
+    report['steps'].append('three viewport clicks commit an editable stitched path')
+    for key in ('ESC', 'RET'):
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            assert bpy.ops.open_painter.draw_path('INVOKE_DEFAULT', edit=True) == {'RUNNING_MODAL'}
+        yield .2
+        mouse('LEFTMOUSE', 'PRESS', cx, cy+50)
+        mouse('MOUSEMOVE', 'NOTHING', cx, cy-50)
+        mouse('LEFTMOUSE', 'RELEASE', cx, cy-50)
+        yield .25
+        mouse(key, 'PRESS', cx, cy-50)
+        mouse(key, 'RELEASE', cx, cy-50)
+        yield .3
+        assert path_tool._running is None
+        current = json.loads(scene.open_painter.strokes[-1].path_data)
+        assert len(current['points']) == 3 and (current == data) == (key == 'ESC')
+    report['steps'].append('viewport handle drag cancels and commits')
 
 
 generator = steps()

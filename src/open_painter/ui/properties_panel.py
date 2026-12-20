@@ -520,6 +520,11 @@ def draw_mask_settings(layout, context, ts, layer, mask):
         return
     elif mask.source == "GENERATOR":
         layout.prop(mask, "generator")
+        if mask.generator == "AGE":
+            layout.prop(mask, "age_signal")
+            layout.label(text=f"Last outcome   {mask.age_value:.1%}")
+            if not ts.aging.folder_id or not ts.aging.live:
+                layout.label(text="Apply Material Aging to refresh.", icon="INFO")
         if mask.generator in {"MATERIAL_ID","OBJECT_ID","UV_ISLAND"}:
             row = layout.row(align=True)
             row.prop(mask,"id_color",text="Selected ID Color")
@@ -565,8 +570,12 @@ def draw_mask_settings(layout, context, ts, layer, mask):
                     box.prop(mask, strength, slider=True)
             if mask.detail_height_anchor or mask.detail_normal_anchor:
                 box.prop(mask, "detail_radius", text="Micro Radius (px)")
+                if mask.generator in {"RELIEF_WEAR", "RELIEF_CAVITY"}:
+                    box.prop(mask, "detail_fine", slider=True)
+            elif mask.generator.startswith("RELIEF_"):
+                box.label(text="Choose a height or normal anchor.", icon="INFO")
 
-    if mask.source in {"GENERATOR", "NOISE"}:
+    if mask.source in {"GENERATOR", "NOISE"} and not (mask.source == "GENERATOR" and mask.generator == "AGE"):
         from .physical_scale import draw_size
         for name in ("amount", "contrast"):
             layout.prop(mask, name)

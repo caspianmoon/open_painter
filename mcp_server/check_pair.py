@@ -33,6 +33,36 @@ async def client():
 
                 status = await call("connection_status")
                 assert status.get("can_apply"), status
+                assert {
+                    "paint_paths",
+                    "edit_path",
+                    "measure_material",
+                    "weather_relief",
+                    "aging_timeline",
+                }.issubset(status["tools"])
+                seam = dict(
+                    points=[[-0.8, -1.0, 0.6], [0.8, -1.0, 0.6]],
+                    radius=0.08,
+                    height=0.85,
+                    pattern="DOTS",
+                    pitch=4,
+                )
+                result = await call("paint_paths", id="new:seam", paths=[seam])
+                sid = result["stroke_ids"][0]
+                await call("edit_path", stroke=sid, changes={"pattern": "LINE"})
+                finish = await call("weather_relief", layer="new:seam", finish="BRASS")
+                measured = await call(
+                    "measure_material",
+                    layer=finish["layers"]["folder"],
+                    channels=["HEIGHT", "AO"],
+                    size="128",
+                )
+                assert measured["channels"]["AO"]["contribution"]["changed"] > 0
+                assert measured["channels"]["HEIGHT"]["contribution"]["changed"] == 0
+                assert (await call("aging_timeline", years=[0]))["samples"][0]["year"] == 0
+                for _ in range(3):
+                    await call("undo_change")
+                print("SURFACE_TOOLS_PASS", status["addon_version"], flush=True)
                 catalog = await call("list_materials")
                 assert len(catalog["materials"]) == 35
                 recipe = catalog["presets"]["kintsugi"]
@@ -62,7 +92,7 @@ def inside():
     workshop.OUTPUT = ROOT / ".blender-test" / "mcp" / "connected"
     process = None
     try:
-        bridge.connect(bpy.context, True)
+        bridge.connect(bpy.context, True, share_previews=True)
         paired = bridge.session
         bridge.session = None
         job = {

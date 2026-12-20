@@ -257,7 +257,7 @@ STROKE_FIELDS = ('name', 'radius', 'hardness', 'opacity', 'flow', 'accumulate', 
                  'alpha_angle', 'projection', 'plane_normal', 'depth_limit', 'blend', 'channels', 'base_color',
                  'roughness', 'metallic', 'height', 'ao', 'emission', 'opacity_value', 'normal', 'samples',
                  'sample_count', 'bounds_min', 'bounds_max', 'order', 'anchors', 'reach', 'scope', 'scope_version',
-                 'payload_version', 'dab_payload', 'brush_graph_data')
+                 'payload_version', 'dab_payload', 'brush_graph_data', 'path_data')
 
 
 def copy_key(project, key, ts=None, into=None):

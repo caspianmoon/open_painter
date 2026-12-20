@@ -2696,7 +2696,7 @@ class Graph(Math):
                 items.extend(self._anchor_dependencies(identifier, channel=slot)[0])
             return items
         def identity():
-            return ('micro-details', mask.detail_radius,
+            return ('micro-details', mask.generator, mask.detail_radius, mask.detail_fine,
                     tuple((slot, identifier, self._anchor_dependencies(identifier, channel=slot)[1])
                           for slot, identifier in refs))
         def factory(signature):
@@ -2721,7 +2721,7 @@ class Graph(Math):
                 if height is None and slopes is None:
                     encoded = np.full((self.n, self.n, 3), .5, np.float32)
                 else:
-                    encoded = details.encode(height, slopes, float(snapshot.detail_radius))
+                    encoded = details.for_mask(snapshot, height, slopes)
                 yield from self._parts(encoded)
             return parts()
         if rehydrate is not None:
@@ -2771,7 +2771,8 @@ class Graph(Math):
             return self._mask_source_boundary(layer, mask)
         amount, contrast = self.param(mask, 'amount'), self.param(mask, 'contrast')
         strength = self.param(mask, 'noise_strength')
-        micro = self._micro(mask) if kind in {'EDGE_WEAR', 'CHIPS', 'DIRT', 'CAVITY_DIRT', 'RUST', 'DRIPS'} else None
+        from ..generators import micro_details
+        micro = self._micro(mask) if kind in micro_details.KINDS else None
         field = None
         def noise():
             nonlocal field
@@ -2785,6 +2786,14 @@ class Graph(Math):
             return self.math('MULTIPLY', value, self.scalar_mix(1, noise(), strength))
         def red(name):
             return self.separate(self.mesh_map(name).color)[0]
+        if kind == 'AGE':
+            return self.param(mask, 'age_value')
+        if kind in micro_details.RELIEF:
+            if micro is None:
+                return 0.
+            relief = micro[0 if kind == 'RELIEF_WEAR' else 1]
+            return breakup(self.clamp(self.math('MULTIPLY', self.math('MULTIPLY', relief,
+                self.math('MULTIPLY', amount, 2)), contrast)))
         if kind == 'NOISE':
             return noise() if mask.source == 'NOISE' else threshold(noise())
         if kind in {'EDGE_WEAR', 'CHIPS'}:

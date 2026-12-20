@@ -348,6 +348,29 @@ def library(ts):
     refused("choose one of", "age_material", settings={"age_years": 80, "events": [{"year": 3, "kind": "EXPLODE"}]})
     assert ts.aging.age_years == 12 and not len(ts.aging.events)   # a refused request changes no setting
     ok("age_material", settings={"use_history": True, "periods": [{"years": 5, "environment": "COASTAL"}, {"years": 7}]})
+    history = ok("aging_timeline", years=[0, 5, 12])
+    assert history["samples"][0]["directed"]["dust"] == 0
+    refused("current age", "aging_timeline", years=[14])
+    ok("edit_stack", summary="Make extra dust follow the simulation", operations=[
+        {"op":"add_layer","id":"new:accum","name":"Extra dust","channels":{"ROUGHNESS":.86}},
+        {"op":"add_mask","layer":"new:accum","id":"new:signal",
+         "values":{"source":"GENERATOR","generator":"AGE","age_signal":"dust"}}])
+    from open_painter.evaluation.mask_eval import evaluate_masks
+    def dust():
+        layer = next(item for item in ts.layers if item.name=="Extra dust")
+        return float(evaluate_masks(ts, layer, 128, 0, 128, {}, {}).mean())
+    amount = history["samples"][-1]["directed"]["dust"]
+    assert abs(dust() - amount) < 1e-6 and amount > 0, (dust(),amount)
+    ok("age_material", settings={"age_years":0, "use_history":False, "periods":[]})
+    assert dust() == 0
+    ok("undo_change")
+    assert ts.aging.age_years == 12 and ts.aging.use_history and len(ts.aging.periods)==2
+    assert abs(dust()-amount) < 1e-6
+    ok("undo_change")
+    ok("age_material", action="REMOVE")
+    assert len(ts.layers) == count and not ts.aging.folder_id
+    ok("undo_change")
+    assert ts.aging.folder_id == aged["folder"] and len(ts.layers) > count
     ok("age_material", action="REMOVE")
     assert len(ts.layers) == count
     ok("run_action", action="bake_doctor", values={"action": "CHECK"})

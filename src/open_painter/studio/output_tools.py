@@ -194,6 +194,23 @@ def answer(session, path, **details):
     return result
 
 
+def measure_material(session, context, args):
+    from ..analysis.material_check import inspect
+    from ..authoring import document
+
+    if not session.allows("VIEWS"):
+        raise ToolError("Turn on Share previews in Blender and reconnect to share measurements.")
+    ts = session.target(context, activate=False)
+    layer = session.resolve(args["layer"], document.snapshot(ts)) if "layer" in args else ""
+    return inspect(
+        ts,
+        args["channels"],
+        layer_id=layer,
+        size=int(args["size"]),
+        bounds=args.get("bounds", (0, 0, 1, 1)),
+    )
+
+
 def flat_request(args):
     """The one flat picture asked for, as (kind, name), or None for a render of the model."""
     asked = [(key, args[key]) for key in ("map", "baked", "mask_layer") if key in args]

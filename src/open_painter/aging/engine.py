@@ -302,6 +302,11 @@ def apply(ts, rebuild=False):
     stored = json.loads(aging.state_data or "{}")
     resolved, overrides = stored.get("resolved", {}), set(stored.get("overrides", []))
     if folder is None or rebuild or _stale(ts, folder, doc):
+        # Check prerequisites before removing a previous, working folder.
+        from ..smart_materials.composer import MissingMeshMaps, requirements
+        missing = requirements(doc) - _available(ts)
+        if missing:
+            raise MissingMeshMaps(FOLDER_NAME, missing)
         parent_id = None
         if folder is not None:
             from ..core.layer_stack import remove_tree
@@ -312,6 +317,13 @@ def apply(ts, rebuild=False):
         resolved, overrides = {}, set()
     from ..evaluation.shader_preview import authoring_batch
     with authoring_batch(ts):
+        outcomes = result["state"].outcomes()
+        for layer in ts.layers:
+            for mask in layer.masks:
+                if mask.source == "GENERATOR" and mask.generator == "AGE":
+                    value = outcomes[mask.age_signal]
+                    if abs(mask.age_value - value) > 1e-7:
+                        mask.age_value = value
         by_role = roles_of(ts, folder)
         for role, spec in zip(doc["roles"], doc["layers"]):
             layer = by_role.get(role)

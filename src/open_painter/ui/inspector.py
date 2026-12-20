@@ -187,6 +187,8 @@ def draw_layer_blend(layout, ts, layer):
     column = layout.column(align=True)
     column.prop(layer, "opacity_percent", text="Layer Opacity", slider=True)
     column.prop(layer, "blend_mode", text="Layer Blend")
+    if any(p.enabled and p.channel in {"HEIGHT", "NORMAL"} for p in layer.channels):
+        column.operator("open_painter.weather_relief", text="Weather Relief", icon="MOD_DISPLACE")
 
 
 def draw_channel_toggles(layout, layer, compact=False):

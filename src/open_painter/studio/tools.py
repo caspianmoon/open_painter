@@ -29,12 +29,19 @@ HANDLERS = {
             "author_material",
             "edit_stack",
             "paint_strokes",
+            "paint_paths",
+            "edit_path",
+            "weather_relief",
+            "aging_timeline",
             "age_material",
             "run_action",
             "undo_change",
         )
     },
-    **{name: getattr(output_tools, name) for name in ("render_view", "export_textures")},
+    **{
+        name: getattr(output_tools, name)
+        for name in ("render_view", "export_textures", "measure_material")
+    },
 }
 NEEDED = {
     "SET": "Turn on Allow edits to this set in Blender, then connect again.",
@@ -50,6 +57,9 @@ EDITS = frozenset(
         "author_material",
         "edit_stack",
         "paint_strokes",
+        "paint_paths",
+        "edit_path",
+        "weather_relief",
         "age_material",
         "run_action",
         "undo_change",
@@ -64,6 +74,8 @@ def message(error):
 
 
 def status(session, context):
+    from ..constants import VERSION
+
     allowed = {
         "SET": "edit the texture set",
         "SCENE": "set up the scene",
@@ -71,6 +83,8 @@ def status(session, context):
     }
     result = dict(
         connected=True,
+        addon_version=VERSION,
+        tools=sorted(TOOLS),
         can_apply=bool(session.sets) and session.allows("SET"),
         allowed=[allowed[grant] for grant in allowed if grant in session.grants],
     )

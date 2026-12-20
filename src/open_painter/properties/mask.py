@@ -1,4 +1,5 @@
 import bpy
+from ..aging.model import OUTCOMES
 from .effect import OP_TextureEffect
 from .influencer import OP_Influencer
 from .mesh_selector import OP_MeshSelector
@@ -18,6 +19,17 @@ def numeric(self, context):
     from .layer import numeric as invalidate
 
     invalidate(self, context)
+
+
+def _age_changed(self, context):
+    from ..core.layer_stack import replaying
+    from ..core.owners import locate
+    if not replaying() and self.generator == "AGE":
+        from ..aging import engine
+        found = locate(self)
+        if found and engine.folder_of(found[0]):
+            self.age_value = engine.prediction(found[0])["state"].outcomes()[self.age_signal]
+    changed(self, context)
 
 
 def _edge_source_changed(self, context):
@@ -94,6 +106,8 @@ class OP_Mask(bpy.types.PropertyGroup):
         soft_max=4, max=10, update=numeric, description='Strength of the Micro Normal convexity and cavities')
     detail_radius: bpy.props.FloatProperty(name='Micro Radius', default=2, min=.5, max=16, update=numeric,
         description='Texel radius over which micro details are measured; also the micro cavity reach')
+    detail_fine: bpy.props.FloatProperty(name='Fine Detail', default=.6, min=0, max=1, update=numeric,
+        description='Balance wide shoulders against narrow relief edges')
     influence: bpy.props.PointerProperty(type=OP_Influencer)
     mesh: bpy.props.PointerProperty(type=OP_MeshSelector)
     id: bpy.props.StringProperty()
@@ -177,9 +191,16 @@ class OP_Mask(bpy.types.PropertyGroup):
             ("DIRT", "Dirt", "Requires AO and Curvature"),
             ("DUST", "Top Dust", "Requires baked World Normal"),
         ] + [(x,x.replace("_"," ").title(),"Texture generator") for x in ("CAVITY_DIRT","RUST","CHIPS","SCRATCHES","DRIPS","RUNOFF","NOISE","WORLD_NORMAL","POSITION","THICKNESS","OBJECT_NORMAL","MATERIAL_ID","OBJECT_ID","UV_ISLAND","UV_BORDER","CURVATURE","AO")
-        ],
-        update=changed,
+        ] + [("RELIEF_WEAR", "Relief Wear", "Exposed edges of anchored height and normals"),
+             ("RELIEF_CAVITY", "Relief Cavity", "Recesses in anchored height and normals"),
+             ("RELIEF_AO", "Relief Occlusion", "Local obscurance from anchored relief"),
+             ("AGE", "Material Aging", "Drive coverage from a simulated aging outcome")],
+        update=_age_changed,
     )
+    age_signal: bpy.props.EnumProperty(name="Aging Outcome", default="corrosion", update=_age_changed,
+        items=[(name, name.replace("_", " ").title(), "") for name in OUTCOMES])
+    age_value: bpy.props.FloatProperty(name="Last Outcome", default=0, min=0, max=1, update=numeric,
+        description="Simulated amount at the last Material Aging update")
     operation: bpy.props.EnumProperty(
         name="Combine",
         items=[

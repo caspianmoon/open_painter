@@ -65,6 +65,7 @@ class OP_Stroke(bpy.types.PropertyGroup):
                                           min=0, max=1, update=touched)
     # Samples
     samples: bpy.props.StringProperty(options={'HIDDEN'})
+    path_data: bpy.props.StringProperty(options={'HIDDEN'})
     sample_count: bpy.props.IntProperty(default=0)
     bounds_min: bpy.props.FloatVectorProperty(size=3)
     bounds_max: bpy.props.FloatVectorProperty(size=3)

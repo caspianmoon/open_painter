@@ -76,8 +76,9 @@ An assistant usually works in this order.
 | Set up | `create_texture_set`, `tag_parts`, `bake_maps` |
 | Learn the fields | `describe_fields`, `search_library` |
 | Build | `edit_stack`, `author_material`, `age_material`, `run_action` |
-| Paint | `paint_strokes` |
-| Check | `render_view`, `get_material`, `undo_change` |
+| Paint | `paint_strokes`, `paint_paths`, `edit_path` |
+| Finish | `weather_relief`, `aging_timeline` |
+| Check | `render_view`, `get_material`, `measure_material`, `undo_change` |
 | Deliver | `configure_texture_set`, `export_textures` |
 
 - **Parts.** `list_parts` numbers every connected shell of a mesh and reports where it
@@ -104,6 +105,56 @@ An assistant usually works in this order.
 - **Safety.** An assistant can edit the set you selected and the sets it creates. It cannot
   change your own painted or locked layers. Every change is one Blender undo step, and
   `undo_change` reverts the session's last one.
+
+## Art direction with 0.18
+
+Call `connection_status` first. A paired 0.18 add-on reports its version and supported
+tools. Older versions can still use the original tools. Install the current add-on
+to use the following workflow.
+
+> Put two rows of raised brass studs on this strap. Use a path so I can move them.
+> Add deposits around each base, check if the finish changes the height and
+> show a close-up.
+
+On an assigned plane centered at the origin in XY, call `paint_paths` with the
+following arguments. On another mesh, change the world coordinates to fit it.
+
+```json
+{
+  "id": "new:studs",
+  "name": "Brass studs",
+  "paths": [{
+    "points": [[-0.8, 0, 0], [0, 0.2, 0], [0.8, 0, 0]],
+    "radius": 0.025, "pattern": "DOTS", "pitch": 5, "separation": 6,
+    "color": "#D6A85C", "roughness": 0.31, "metallic": 0.95, "height": 0.76
+  }]
+}
+```
+
+1. Pass one returned `stroke_ids` entry to `edit_path` as `stroke`. Supply only
+   changed fields in `changes`, for example `{"pitch": 6, "offset": 1}`. A path
+   must belong to this session. Editing one by hand protects it from further changes.
+2. Call `weather_relief` with `{"layer":"new:studs","finish":"BRASS","radius":3}`.
+   It returns IDs for the folder and each layer. The finish follows the published
+   output up through the source. See [placement and finishes](surface-paths.md).
+3. With **Share previews** enabled, call `measure_material` with that folder's ID as
+   `layer` and `["AO", "BASE_COLOR", "HEIGHT", "NORMAL"]` as `channels`. This compares
+   two local snapshots, one with the folder hidden. The active stack stays unchanged.
+   The report includes sampled texel counts, mask coverage, normal tilt, color
+   luminance and per-channel differences. Each occupied UV texel counts once.
+   Optional `bounds` restricts the comparison to a UV rectangle. The sample grid is
+   256 px by default. Set `size` to `"512"` for finer details. Confirm small features
+   with a close render at the intended resolution.
+4. After `age_material`, call `aging_timeline` with dates up to the current age,
+   such as `{"years":[0,3,7]}`. Use an outcome from `directed` for a custom mask.
+   For instance, add a mask with `{"source":"GENERATOR","generator":"AGE",
+   "age_signal":"soil","operation":"MULTIPLY"}` on the deposits layer. This
+   follows the simulation through climate changes and maintenance events.
+
+`paint_paths` writes only supplied material channels and defaults to base color
+if none are provided. `paint_strokes` retains its existing color defaults.
+Both accept `ao`, `emission`, `normal` (encoded tangent RGB) and `opacity_value`.
+Brush `opacity` adjusts coverage independently.
 
 ## Direct a swatch material
 

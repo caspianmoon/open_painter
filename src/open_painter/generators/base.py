@@ -21,6 +21,8 @@ REQUIRED_MAPS = {
     'MATERIAL_ID': ('MATERIAL_ID',), 'OBJECT_ID': ('OBJECT_ID',),
     'UV_ISLAND': ('UV_ISLAND',), 'UV_BORDER': ('UV_BORDER',),
     'CURVATURE': ('CURVATURE',), 'AO': ('AO',),
+    'RELIEF_WEAR': (), 'RELIEF_CAVITY': (), 'RELIEF_AO': (),
+    'AGE': (),
 }
 
 
@@ -86,6 +88,13 @@ class Generator:
             # Breakup can reduce eligible coverage, never invent new geometric edges.
             return value * ((1 - strength) + strength * breakup_noise())
 
+        if self.id == 'AGE':
+            return np.full_like(u, getattr(parameters, 'age_value', 0.))
+        if self.id in micro_details.RELIEF:
+            if micro is None:
+                return np.zeros_like(u)
+            field = micro[0 if self.id == 'RELIEF_WEAR' else 1]
+            return breakup(np.clip(field * (2 * amount) * contrast, 0, 1))
         if self.id == 'NOISE':
             n = breakup_noise()
             return n if parameters.source == 'NOISE' else threshold(n)

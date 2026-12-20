@@ -13,11 +13,12 @@ evaluation snapshots alike.
 """
 from dataclasses import dataclass
 
+from ..generators.micro_details import KINDS as DETAIL_KINDS
+
 CONSUMER_FIELDS = {'REFERENCE_MASK': 'reference_anchor', 'CHANNEL': 'anchor',
                    'DETAIL_HEIGHT': 'detail_height_anchor', 'DETAIL_NORMAL': 'detail_normal_anchor'}
 CONSUMER_LABELS = {'REFERENCE_MASK': 'Reference mask', 'CHANNEL': 'Channel content',
                    'DETAIL_HEIGHT': 'Micro Height', 'DETAIL_NORMAL': 'Micro Normal'}
-DETAIL_KINDS = frozenset({'EDGE_WEAR', 'CHIPS', 'DIRT', 'CAVITY_DIRT', 'RUST', 'DRIPS'})
 COMPOSITE_KINDS = frozenset({'OUTPUT', 'GROUP'})
 DEFAULT_CHANNEL = 'BASE_COLOR'
 OUTPUT_SUFFIX, GROUP_SUFFIX = ':out', ':group'

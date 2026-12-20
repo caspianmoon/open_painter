@@ -83,10 +83,12 @@ def _stack_signature(ts, layer, geometry_cache):
             from .anchors import consumed
             anchors = consumed(mask)
             extra = (mask.generator, mask.amount, mask.contrast, mask.noise_scale,
+                     getattr(mask, "age_value", 0.) if mask.generator == "AGE" else None,
                      mask.noise_strength, mask.seed, tuple(mask.id_color), maps,
                      getattr(mask, "edge_width", 1.0), getattr(mask, "edge_size", 1.0), anchors,
                      (getattr(mask, "detail_radius", 2.0), getattr(mask, "detail_height_strength", 1.0),
-                      getattr(mask, "detail_normal_strength", 1.0), ts.edit_serial) if anchors else None,
+                      getattr(mask, "detail_normal_strength", 1.0), getattr(mask, "detail_fine", .6),
+                      ts.edit_serial) if anchors else None,
                      _live_field_identity(ts, mask) if getattr(mask, "edge_source", "BAKED") == "LIVE" else None)
         elif mask.source == "PROCEDURAL":
             from .material_space import identity, enabled

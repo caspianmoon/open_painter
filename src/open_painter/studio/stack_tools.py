@@ -4,13 +4,18 @@ Edits run on a detached document, are validated as a whole and land as one chang
 restores the stack. Locked content and the artist's own painting never change.
 """
 
+import json
+
 import bpy
 import numpy as np
 
 from ..authoring import assets, commands, document, schema, transactions
+from ..painting import surface_path
+from ..painting.surface_path import surface
 from ..utils.ids import new_id
 from . import artwork
 from .contract import ACTIONS, CHANNELS, OPERATIONS, check
+from .session import content, stroke_state
 from .values import ToolError, assign, convert, describe, editable, fonts, merge, rna_of
 
 # Director commands that need nothing but the stack: no generated images and no region catalog.
@@ -119,7 +124,20 @@ def get_material(session, context, args):
     if "layer" in args:
         identifier = session.resolve(args["layer"], current)
         layer = commands.find(current["layers"], identifier)
-        return dict(layer=dict(layer_view(layer, True), alias=names.get(identifier)))
+        result = dict(layer=dict(layer_view(layer, True), alias=names.get(identifier)))
+        destinations = {identifier, *(m["id"] for m in layer["masks"])}
+        result["paths"] = [
+            dict(
+                stroke=s.id,
+                name=s.name,
+                destination=session.paths[s.id][0],
+                points=len(json.loads(s.path_data)["points"]),
+                radius=s.radius,
+            )
+            for s in ts.id_data.open_painter.strokes
+            if s.path_data and s.id in session.paths and session.paths[s.id][0] in destinations
+        ]
+        return result
     return dict(
         texture_set=dict(id=ts.id, name=ts.name, resolution=int(ts.resolution)),
         surface={key: round(float(value), 5) for key, value in current["surface"].items()},
@@ -406,6 +424,12 @@ class Edit:
         layer["masks"].append(mask)
 
     def masks(self, mask):
+        if mask["source"] == "GENERATOR" and mask["generator"] == "AGE":
+            from ..aging import engine
+
+            if not engine.folder_of(self.ts):
+                raise ToolError("Apply age_material first so the mask has a simulation to follow")
+            mask["age_value"] = engine.prediction(self.ts)["state"].outcomes()[mask["age_signal"]]
         if mask["source"] == "MESH" and mask["mesh"]["kind"] == "ATTRIBUTE":
             name = mask["mesh"]["attribute"]
             if not any(
@@ -604,22 +628,42 @@ def author_material(session, context, args):
 
 
 def undo_change(session, context, args):
+    from ..aging import engine
+
     ts = session.target(context)
     change = next((c for c in reversed(session.changes) if c["set"] == ts.id), None)
     if change is None:
         raise ToolError("This session has no change to undo on this texture set")
-    if document.canonical(document.snapshot(ts)) != change.get("after"):
+    if (
+        document.canonical(document.snapshot(ts)) != change.get("after")
+        or stroke_state(ts) != change.get("marks")
+        or ts.director_locks != change.get("locks")
+        or engine.export_settings(ts.aging) != change.get("aging_after")
+    ):
         raise ToolError("The stack changed since then. Undo it in Blender instead.")
     transactions.available(ts)
     from ..evaluation import cache
     from ..evaluation.shader_preview import authoring_batch
 
     with authoring_batch(ts):
+        if aging := change.get("aging"):
+            engine.import_settings(ts.aging, aging, aging["folder_id"])
         document.apply(ts, change["before"])
+        if saved := change.get("edited"):
+            from ..core import layer_stack
+            from ..painting.strokes import touch
+
+            project = ts.id_data.open_painter
+            stroke = next(s for s in project.strokes if s.id == saved["id"])
+            with layer_stack.replay(ts):
+                layer_stack.restore(saved, stroke)
+            touch(project, stroke)
+            session.paths[stroke.id] = (session.paths[stroke.id][0], content(stroke))
     if change["strokes"]:
         project = ts.id_data.open_painter
         for index in reversed(range(len(project.strokes))):
             if project.strokes[index].id in change["strokes"]:
+                session.paths.pop(project.strokes[index].id, None)
                 project.strokes.remove(index)
         project.stroke_serial += 1
         from ..core.layer_stack import invalidate
@@ -631,30 +675,6 @@ def undo_change(session, context, args):
 
 
 # ---- painting ---------------------------------------------------------------------------
-
-
-def surface(ts):
-    """Nearest-surface lookup over the evaluated meshes of the set."""
-    from mathutils.bvhtree import BVHTree
-
-    from ..geometry.snapshots import targets
-
-    trees = []
-    with targets(ts) as found:
-        for target in found:
-            triangles = target["tri_vertices"]
-            tree = BVHTree.FromPolygons(target["positions"].tolist(), triangles.tolist())
-            trees.append((tree, target["tri_polygons"].copy()))
-
-    def nearest(point):
-        best = None
-        for tree, polygons in trees:
-            at, normal, index, distance = tree.find_nearest(point)
-            if at is not None and (best is None or distance < best[3]):
-                best = (at, normal, int(polygons[index]), distance)
-        return best
-
-    return nearest
 
 
 def fitting(ts, origin, axes, extent, depth):
@@ -730,6 +750,63 @@ def walk(stroke, nearest, rng):
     return samples, anchors
 
 
+def unlocked(ts, before, layer, mask=None):
+    if layer is None:
+        raise ToolError("The destination no longer exists on this set")
+    for lock in commands.locks(ts):
+        if not lock or lock[0] != "layers":
+            continue
+        if len(lock) == 1 or (len(lock) == 2 and layer.id in commands.scope_ids(before, lock[1])):
+            raise ToolError("The artist locked this layer or folder")
+        if lock[1] == layer.id and (not mask or len(lock) < 4 or lock[3] == mask):
+            raise ToolError("The artist locked this destination")
+
+
+def edit_path(session, context, args):
+    from ..core import layer_stack
+
+    ts = session.target(context)
+    transactions.available(ts)
+    project = ts.id_data.open_painter
+    identifier = args["stroke"]
+    stroke = next((s for s in project.strokes if s.id == identifier), None)
+    if identifier not in session.paths or not stroke or stroke.scope != ts.id:
+        raise ToolError("Select a path this session painted on the current set")
+    destination, authored = session.paths[identifier]
+    if content(stroke) != authored:
+        raise ToolError("The artist changed this path. Work on a new path.")
+    before = document.snapshot(ts)
+    owners = [(layer, None) for layer in ts.layers if layer.stroke_key == stroke.layer_key]
+    owners += [
+        (layer, m.id)
+        for layer in ts.layers
+        for m in layer.masks
+        if m.stroke_key == stroke.layer_key
+    ]
+    if len(owners) != 1 or (owners[0][1] or owners[0][0].id) != destination:
+        raise ToolError("The path destination has changed or is shared. Work on a new path.")
+    unlocked(ts, before, *owners[0])
+    definition = {**json.loads(stroke.path_data), **args["changes"]}
+    radius = definition.pop("radius", stroke.radius)
+    saved = layer_stack.snapshot(stroke)
+    saved.pop("revision")
+    length = surface_path.rebuild(stroke, ts, definition, radius)
+    session.paths[identifier] = (destination, content(stroke))
+    session.remember(ts, "Edited surface path", before, edited=saved)
+    return dict(
+        status="Updated",
+        stroke=identifier,
+        path=definition,
+        radius=radius,
+        length=length,
+        samples=stroke.sample_count,
+    )
+
+
+def paint_paths(session, context, args):
+    return paint_strokes(session, context, args)
+
+
 def paint_strokes(session, context, args):
     from types import SimpleNamespace
 
@@ -744,28 +821,47 @@ def paint_strokes(session, context, args):
     nearest = surface(ts)
     rng = np.random.default_rng(len(project.strokes) + 1)
     prepared, stray = [], []
-    for index, stroke in enumerate(args["strokes"]):
+    group = "paths" if "paths" in args else "strokes"
+    total = 0
+    lengths = []
+    for index, stroke in enumerate(args[group]):
         try:
-            prepared.append((stroke, *walk(stroke, nearest, rng)))
-        except ToolError as error:
-            stray.append(f"strokes[{index}]: {error}")
+            if group == "paths":
+                samples, anchors, length = surface_path.build(
+                    stroke["points"],
+                    stroke["radius"],
+                    nearest,
+                    **{k: stroke[k] for k in surface_path.DEFAULTS if k in stroke},
+                )
+                lengths.append(length)
+            else:
+                samples, anchors = walk(stroke, nearest, rng)
+            total += len(samples)
+            prepared.append((stroke, samples, anchors))
+        except ValueError as error:
+            stray.append(f"{group}[{index}]: {error}")
+        if total > 60000:
+            raise ToolError("Too many samples in one call. Use fewer or wider strokes.")
     if stray:
         # Every one at once: an assistant should not need a round trip per stroke.
         more = f"; and {len(stray) - 8} more" if len(stray) > 8 else ""
         raise ToolError("; ".join(stray[:8]) + more)
-    if sum(len(samples) for _, samples, _ in prepared) > 60000:
-        raise ToolError("Too many samples in one call; use a wider spacing or fewer strokes")
     alias = args["id"]
     mask_layer = args.get("mask_layer")
     known = session.aliases.get(alias)
     if known is None and not alias.startswith("new:"):
         raise ToolError("id: start with new:, or use an id this session painted")
+    if known and known not in session.made:
+        raise ToolError("Choose a destination created in this session")
     made = []
     try:
         if mask_layer:
             layer = stack_layer(ts, session.resolve(mask_layer, before))
+            unlocked(ts, before, layer, known or "new")
             mask = next((m for m in layer.masks if m.id == known), None)
             if mask is None:
+                if known or (layer.type == "PAINT" and layer.id not in session.made):
+                    raise ToolError("Choose a new mask on an editable layer")
                 mask = layer.masks.add()
                 mask.id, mask.name = known or new_id(), args.get("name", "Painted Mask")
                 mask.source, mask.stroke_key = "STROKES", new_id()
@@ -775,6 +871,8 @@ def paint_strokes(session, context, args):
             key = mask.stroke_key
         else:
             layer = stack_layer(ts, known) if known else None
+            if known:
+                unlocked(ts, before, layer)
             if layer is None:
                 ts.active_layer = max(0, len(ts.layers) - 1)
                 layer = stack.add(ts, "PAINT", args.get("name", "Painted Strokes"))
@@ -783,8 +881,14 @@ def paint_strokes(session, context, args):
                 raise ToolError(f"{alias} is not a paint layer")
             key = records.ensure_key(layer)
         for stroke, samples, anchors in prepared:
-            channels = ["BASE_COLOR"] if "color" in stroke or not mask_layer else []
-            channels += [c for c in VALUE_CHANNELS[:3] if c.lower() in stroke]
+            channels = (
+                ["BASE_COLOR"]
+                if "color" in stroke or (not mask_layer and group == "strokes")
+                else []
+            )
+            channels += [
+                c for c in ALL if ("opacity_value" if c == "OPACITY" else c.lower()) in stroke
+            ]
             from .values import color
 
             settings = SimpleNamespace(
@@ -800,6 +904,10 @@ def paint_strokes(session, context, args):
                 roughness=stroke.get("roughness", 0.5),
                 metallic=stroke.get("metallic", 0.0),
                 height=stroke.get("height", 0.5),
+                ao=stroke.get("ao", 1.0),
+                opacity_value=stroke.get("opacity_value", 1.0),
+                normal=[*stroke.get("normal", [0.5, 0.5, 1.0]), 1.0],
+                emission=color(stroke.get("emission", "#000000")),
                 depth_limit=1.0,
                 reach="SURFACE",
                 channels=[c for c in ALL if c in channels] or ["BASE_COLOR"],
@@ -808,6 +916,9 @@ def paint_strokes(session, context, args):
                 project, ts, layer, samples, settings, universal=False, key=key, anchors=anchors
             )
             made.append(record.id)
+            if group == "paths":
+                record.path_data = surface_path.data(stroke["points"], stroke)
+                record.name = args.get("name", "Surface Path") + f" {len(made)}"
             layer = stack_layer(ts, layer.id)
     except Exception:
         for index in reversed(range(len(project.strokes))):
@@ -818,11 +929,17 @@ def paint_strokes(session, context, args):
     session.aliases[alias] = known
     session.made.add(known)
     stack.invalidate(ts)
+    if group == "paths":
+        for s in project.strokes:
+            if s.id in made:
+                session.paths[s.id] = (known, content(s))
+        project.active_stroke = len(project.strokes) - 1
     session.remember(ts, args.get("name", "Painted strokes"), before, made)
     return dict(
         status="Painted",
         id=alias,
         strokes=len(made),
+        **(dict(stroke_ids=made, lengths=lengths) if group == "paths" else {}),
         samples=sum(len(samples) for _, samples, _ in prepared),
     )
 
@@ -832,6 +949,45 @@ def stack_layer(ts, identifier):
 
 
 # ---- aging and other actions --------------------------------------------------------------
+
+
+def weather_relief(session, context, args):
+    from ..authoring import relief
+
+    ts = session.target(context)
+    transactions.available(ts)
+    before = document.snapshot(ts)
+    source = session.resolve(args["layer"], before)
+    unlocked(ts, before, stack_layer(ts, source))
+    after, ids = relief.compose(before, source, **{k: v for k, v in args.items() if k != "layer"})
+    commit(session, ts, before, after, "Weather relief")
+    session.made.update(ids.values())
+    return dict(status="Applied", layers=ids, anchor=source + ":out")
+
+
+def aging_timeline(session, context, args):
+    from ..aging import engine, model
+
+    ts = session.target(context, activate=False)
+    age = float(ts.aging.age_years)
+    construction = engine.construction_of(ts.aging)
+    dates = args.get("years", sorted({0.0, age * 0.25, age * 0.5, age * 0.75, age}))
+    if max(dates) > age + 1e-5:
+        raise ToolError(f"Use dates up to the current age of {age:g} years")
+    samples = []
+    for year in dates:
+        raw, directed = engine.simulate(ts, until=year)
+        samples.append(
+            dict(
+                year=year,
+                label=model.label(directed, construction),
+                physical=raw.outcomes(),
+                directed=directed.outcomes(),
+            )
+        )
+    return dict(
+        material=ts.aging.material, age=age, active=bool(engine.folder_of(ts)), samples=samples
+    )
 
 
 def age_material(session, context, args):
@@ -858,12 +1014,15 @@ def age_material(session, context, args):
             label = ""
         else:
             label = engine.apply(ts, rebuild=args["action"] == "REBUILD")["label"]
+        guard(session, ts, before, document.snapshot(ts))
     except Exception:
         engine.import_settings(ts.aging, kept, kept["folder_id"])
+        if document.canonical(document.snapshot(ts)) != document.canonical(before):
+            document.apply(ts, before)
         raise
     old = {layer["id"] for layer in before["layers"]}
     session.made |= {layer.id for layer in ts.layers if layer.id not in old}
-    session.remember(ts, "Material aging", before)
+    session.remember(ts, "Material aging", before, aging=kept)
     return dict(status="Applied", condition=label, folder=ts.aging.folder_id, layers=len(ts.layers))
 
 

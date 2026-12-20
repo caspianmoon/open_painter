@@ -1,5 +1,18 @@
 # Changes
 
+## 0.18.0 — Surface paths and relief finishes
+
+- [Draw and edit paths](docs/surface-paths.md) directly on the model. Control repeated
+  stitches and dots, paired rows, width, side offset and taper. Fit existing brush marks.
+- Weather painted height and normals with six editable finishes and three generators
+  for exposed rims, recessed deposits and contact shadows.
+- Use the Material Aging generator to drive custom layers with any of 24 outcomes.
+- Five new [MCP tools](docs/mcp.md) create and reshape paths, add relief finishes,
+  inspect aging history and compare layer contributions. Brushes can write all eight
+  channels. Undo restores aging history and checks for intervening artist edits.
+- The add-on reports the local version and supported tools to paired assistants.
+  Texture processing remains inside Blender.
+
 ## 0.17.0 — Texture whole models over MCP
 
 - **Texture a whole model over MCP.** A paired assistant can now create texture sets, name

@@ -5,6 +5,7 @@ from ..core.layer_stack import active, channel_for
 from ..core.project_manager import require_set
 from ..painting import strokes as stroke_records
 from .operators import SafeOperator
+from .surface_paths import OP_OT_surface_path
 from .texture_operations import _redraw
 
 
@@ -195,6 +196,8 @@ def draw_strokes(layout, context, ts, layer, mask=None):
     row.label(text='Vector Strokes', icon='CURVE_BEZCURVE')
     count = len(stroke_records.strokes_for(project, key, ts))
     row.label(text=f'{count}')
+    if mask is not None and key and context.area and context.area.type == 'VIEW_3D':
+        box.operator('open_painter.draw_path', text='Draw Mask Path', icon='CURVE_BEZCURVE').mask = True
     if not key:
         box.label(text='Paint with the Vector Brush to add strokes.')
         return
@@ -207,11 +210,19 @@ def draw_strokes(layout, context, ts, layer, mask=None):
     index = project.active_stroke
     if 0 <= index < len(project.strokes) and project.strokes[index].layer_key == key:
         stroke = project.strokes[index]
+        if stroke.path_data or (not stroke.dab_payload and stroke.blend != 'SMUDGE' and stroke.sample_count >= 2):
+            box.operator('open_painter.surface_path', icon='CURVE_BEZCURVE',
+                         text='Edit Surface Path' if stroke.path_data else 'Fit Surface Path')
+            if stroke.path_data and context.area and context.area.type == 'VIEW_3D':
+                edit = box.operator('open_painter.draw_path', text='Move Points in View', icon='EDITMODE_HLT')
+                edit.edit, edit.mask = True, mask is not None
         for name in ('radius', 'hardness', 'opacity', 'flow', 'accumulate', 'projection', 'blend'):
+            if stroke.path_data and name in {'radius', 'projection'}:
+                continue
             box.prop(stroke, name)
         box.template_ID(stroke, 'alpha_image', open='image.open')
-        for name in ('base_color', 'roughness', 'metallic', 'height'):
-            box.prop(stroke, name)
+        for channel in stroke_records.stroke_channels(stroke):
+            box.prop(stroke, stroke_records.CHANNEL_FIELDS[channel])
         box.prop(stroke, 'reach')
         linked = stroke_records.permitted_sets(project, stroke)
         if len(linked) > 1:
@@ -257,4 +268,5 @@ def pending_resample(ts):
                if item.image is not None and tuple(item.image.size) != (n, n))
 
 
-CLASSES = (OP_UL_strokes, OP_UL_mask_strokes, OP_OT_stroke, OP_OT_mask_strokes, OP_OT_resample_paint_images)
+CLASSES = (OP_UL_strokes, OP_UL_mask_strokes, OP_OT_stroke, OP_OT_mask_strokes, OP_OT_resample_paint_images,
+           OP_OT_surface_path)

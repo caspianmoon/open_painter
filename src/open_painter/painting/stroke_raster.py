@@ -15,7 +15,8 @@ from ..evaluation import metrics
 
 SAMPLE_WIDTH = 13   # px py pz nx ny nz pressure radius tilt_x tilt_y tx ty tz
 CHUNK = 256
-MAX_PAIRS = 40_000_000   # texel × sample pairs evaluated at once
+MAX_PAIRS = 40_000_000   # legacy sample grouping determines FLOW reduction order
+PAIR_TILE = 1_048_576    # bound transient NumPy distance, normal and alpha arrays
 MAX_WORKING_BYTES = 1024 * 1024 * 1024
 PAIR_BYTES = 64   # indices, weights, position and normal of one (texel, triangle) pair
 
@@ -105,24 +106,29 @@ def kernel(positions, normals, samples, hardness=.8, flow=1.0, accumulate='MAX',
             sub = chunk[sub_start:sub_start + step]
             centres, sample_normals = sub[:, :3], sub[:, 3:6]
             pressure, radius = sub[:, 6], np.maximum(sub[:, 7], 1e-8)
-            rel = positions[inside_box, None, :] - centres[None, :, :]            # (k, s, 3)
-            axis = np.broadcast_to(plane, sample_normals.shape) if planar is not None else sample_normals
-            depth = np.einsum('ksc,sc->ks', rel, axis)
-            lateral = rel - depth[..., None] * axis[None]
-            radial = np.linalg.norm(lateral, axis=-1) / radius[None]
-            facing = np.einsum('kc,sc->ks', normals[inside_box], axis) > .05
-            inside = facing & (radial < 1.0) & (np.abs(depth) < radius[None] * depth_limit)
-            if eligible is not None:
-                inside &= eligible(inside_box, start + sub_start, start + sub_start + len(sub))
-            alpha = np.clip((1.0 - radial) / soft, 0.0, 1.0) * pressure[None] * flow
-            if alpha_texture is not None:
-                alpha = alpha * _alpha_lookup(alpha_texture, lateral, sub, radius, alpha_rotation, alpha_angle)
-            alpha = np.where(inside, alpha, 0.0).astype(np.float32)
-            if accumulate == 'FLOW':
-                union = 1.0 - np.prod(1.0 - alpha, axis=1)
-                result[inside_box] = 1.0 - (1.0 - result[inside_box]) * (1.0 - union)
-            else:
-                result[inside_box] = np.maximum(result[inside_box], alpha.max(axis=1))
+            # Tile texels independently. Keep the sample axis intact so FLOW retains
+            # exactly the same products even when a large brush covers the whole set.
+            span = max(1, PAIR_TILE // len(sub))
+            for first in range(0, len(inside_box), span):
+                texels = inside_box[first:first + span]
+                rel = positions[texels, None, :] - centres[None, :, :]            # (k, s, 3)
+                axis = np.broadcast_to(plane, sample_normals.shape) if planar is not None else sample_normals
+                depth = np.einsum('ksc,sc->ks', rel, axis)
+                lateral = rel - depth[..., None] * axis[None]
+                radial = np.linalg.norm(lateral, axis=-1) / radius[None]
+                facing = np.einsum('kc,sc->ks', normals[texels], axis) > .05
+                inside = facing & (radial < 1.0) & (np.abs(depth) < radius[None] * depth_limit)
+                if eligible is not None:
+                    inside &= eligible(texels, start + sub_start, start + sub_start + len(sub))
+                alpha = np.clip((1.0 - radial) / soft, 0.0, 1.0) * pressure[None] * flow
+                if alpha_texture is not None:
+                    alpha = alpha * _alpha_lookup(alpha_texture, lateral, sub, radius, alpha_rotation, alpha_angle)
+                alpha = np.where(inside, alpha, 0.0).astype(np.float32)
+                if accumulate == 'FLOW':
+                    union = 1.0 - np.prod(1.0 - alpha, axis=1)
+                    result[texels] = 1.0 - (1.0 - result[texels]) * (1.0 - union)
+                else:
+                    result[texels] = np.maximum(result[texels], alpha.max(axis=1))
     return result
 
 

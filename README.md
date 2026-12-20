@@ -15,6 +15,10 @@ made in your Blender. See the [assistant guide](docs/mcp.md).
 
 ## What it does
 
+- **[Surface paths and relief finishes](docs/surface-paths.md).** Draw editable seams,
+  pinstripes, rivets and stitches. Drive rim wear, recess deposits and contact shadows
+  from height and normals. Link a custom mask to simulated aging.
+
 - **Texture sets and layers.** Paint, fill and folder layers with blend modes, per-channel
   opacity and eight PBR channels: Base Color, Roughness, Metallic, Normal, Height, AO,
   Emission and Opacity.

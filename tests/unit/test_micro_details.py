@@ -20,6 +20,34 @@ def disc(n=96, radius=24, inside=1., outside=.5):
 
 
 class MicroDetails(unittest.TestCase):
+    def test_relief_horizon_is_local_and_plane_aware(self):
+        height, r = disc()
+        shadow = micro_details.horizon(height, 3.)
+        self.assertGreater(shadow[(r > 24) & (r < 25)].mean(), .22)
+        self.assertEqual(shadow[r < 23].max(), 0.)
+        self.assertEqual(shadow[r > 38].max(), 0.)
+        y, x = np.indices(height.shape, dtype=np.float32)
+        ramp = x * .001 + y * .003
+        self.assertLess(micro_details.horizon(ramp, 3.)[10:-10,10:-10].max(), 1e-5)
+
+    def test_relief_strip_contract(self):
+        height, _ = disc(n=160, radius=35)
+        slopes = micro_details.slope_field(np.dstack([filters.height_to_normal(height, 2.), np.ones_like(height)]))
+        for kind in micro_details.RELIEF:
+            mask = SimpleNamespace(generator=kind, detail_radius=3., detail_fine=.65)
+            full = micro_details.for_mask(mask, height, slopes)
+            halo = micro_details.halo(mask)
+            region = slice(30-halo,60+halo)
+            partial = micro_details.for_mask(mask, height[region], tuple(s[region] for s in slopes))
+            np.testing.assert_allclose(partial[halo:-halo], full[30:60], atol=1e-6)
+            self.assertTrue(np.isfinite(full).all() and full.min() >= 0 and full.max() <= 1)
+            if kind == "RELIEF_AO":
+                self.assertLess(full[...,1].min(), .45)
+                self.assertLessEqual(full.max(), .5)
+            else:
+                mask.detail_fine = 0.
+                self.assertGreater(np.max(np.abs(full-micro_details.for_mask(mask,height,slopes))), .01)
+
     def test_height_encoding_signs(self):
         height, r = disc()
         encoded = micro_details.encode(height, None, 2.)

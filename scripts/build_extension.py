@@ -19,7 +19,7 @@ GUIDES = ("user-guide.md", "texture-workflow-v1.md", "anchor-points.md", "asset-
           "mask-graphs.md", "master-controls.md", "material-aging.md", "material-catalog.md",
           "material-director.md", "material-modules.md", "mcp.md", "mesh-masks.md", "open-graph.md",
           "open-painter-engine.md", "physical-scale.md", "scene-fields.md", "surface-filters.md",
-          "target-renderer.md", "udim-workflow.md", "vector-strokes.md")
+          "target-renderer.md", "udim-workflow.md", "vector-strokes.md", "surface-paths.md")
 version = tomllib.loads((root / "blender_manifest.toml").read_text(encoding="utf-8"))["version"]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, help="Build a candidate without replacing a published archive")
@@ -103,6 +103,7 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     # research notes stay in the repository (a release package carries no development artefacts).
     for name in GUIDES:
         write_file(archive, root / "docs" / name, Path("docs") / name)
-    for name in ("docs/native-painter.png", "docs/open_graph.png", "docs/vector_strokes.png"):
+    for name in ("docs/native-painter.png", "docs/open_graph.png", "docs/vector_strokes.png",
+                 "docs/compass-base.jpg", "docs/compass-weathered.jpg"):
         write_file(archive, root / name, Path(name))
 print(output)

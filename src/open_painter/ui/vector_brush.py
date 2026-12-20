@@ -314,6 +314,8 @@ def _on_save(_):
 
 
 def _on_load_or_undo(*_):
+    from . import path_tool
+    path_tool.interrupt()
     interrupt(commit=False, reason='the file changed')
     # The data is about to be replaced: nothing is unbound by hand under the undo system.
     gesture.discard_all(unbind=False)
@@ -391,6 +393,8 @@ def draw_material_brush(layout, context):
                  icon='BRUSH_DATA', depress=running)
     if running:
         row.enabled = False
+    if context.area and context.area.type == 'VIEW_3D':
+        box.operator('open_painter.draw_path', text='Draw Surface Path', icon='CURVE_BEZCURVE')
     column = box.column(align=True)
     sub = column.row(align=True)
     sub.prop(settings, 'radius_mode', expand=True)

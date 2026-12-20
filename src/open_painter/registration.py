@@ -26,6 +26,8 @@ from .ui.export_view import CLASSES as EXPORT_VIEW_CLASSES
 from .ui.clean_view import CLASSES as CLEAN_VIEW_CLASSES
 from .ui.companion import CLASSES as COMPANION_CLASSES
 from .ui.material_stamp import OP_OT_material_stamp
+from .ui.relief import OP_OT_weather_relief
+from .ui.path_tool import OP_OT_draw_path
 from .ui.production_export import OP_OT_production_export
 from .ui.offline_analysis import OP_OT_offline_analysis
 from .properties.bake import OP_BakeCorrections, OP_BakedMap, OP_BakeSettings, OP_ObjectRef
@@ -116,6 +118,8 @@ CLASSES = (
     OP_MT_geometry_effect_add,
     OP_PT_geometry_effects,
     OP_OT_material_stamp,
+    OP_OT_weather_relief,
+    OP_OT_draw_path,
     OP_OT_production_export,
     OP_OT_offline_analysis,
     OP_UL_masks,

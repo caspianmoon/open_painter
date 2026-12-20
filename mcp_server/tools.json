@@ -1677,6 +1677,33 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              },
+              "ao": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "opacity_value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Opacity channel, independent of brush opacity"
+              },
+              "emission": {
+                "type": "string",
+                "description": "sRGB hex color",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "normal": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "Encoded tangent-space RGB, flat is [0.5, 0.5, 1]"
               }
             },
             "required": [
@@ -1696,6 +1723,459 @@
       "additionalProperties": false
     },
     "readOnly": false,
+    "destructive": false
+  },
+  "paint_paths": {
+    "description": "Create editable surface paths for seams, stitching, rivets or stripes. Use SMOOTH or LINEAR curves. Only supplied channels are painted, defaulting to base color. Returns stroke IDs for edit_path. Requires Open Painter 0.18 or newer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "new:alias or an earlier paint destination from this session"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mask_layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -1000000.0,
+                    "maximum": 1000000.0
+                  },
+                  "minItems": 3,
+                  "maxItems": 4
+                },
+                "minItems": 2,
+                "maxItems": 512,
+                "description": "World XYZ, optional fourth value scales width from 0 to 4"
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.0001,
+                "maximum": 10,
+                "description": "Scene units"
+              },
+              "hardness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "flow": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "blend": {
+                "type": "string",
+                "enum": [
+                  "PAINT",
+                  "ERASE"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "description": "sRGB hex color",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "roughness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "metallic": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "ao": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "opacity_value": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Opacity channel, independent of brush opacity"
+              },
+              "emission": {
+                "type": "string",
+                "description": "sRGB hex color",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "normal": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "Encoded tangent-space RGB, flat is [0.5, 0.5, 1]"
+              },
+              "curve": {
+                "type": "string",
+                "enum": [
+                  "LINEAR",
+                  "SMOOTH"
+                ]
+              },
+              "closed": {
+                "type": "boolean"
+              },
+              "pattern": {
+                "type": "string",
+                "enum": [
+                  "LINE",
+                  "DASHES",
+                  "DOTS"
+                ]
+              },
+              "pitch": {
+                "type": "number",
+                "minimum": 2,
+                "maximum": 256,
+                "description": "Repeat distance in brush radii, default 8"
+              },
+              "duty": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 1,
+                "description": "Dash length as a fraction of pitch before round caps, default 0.5"
+              },
+              "phase": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Shift repeats by a fraction of the pitch"
+              },
+              "offset": {
+                "type": "number",
+                "minimum": -64,
+                "maximum": 64,
+                "description": "Sideways distance in radii"
+              },
+              "separation": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 128,
+                "description": "Two parallel rows this many radii apart, 0 for a single row"
+              },
+              "taper_start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Fraction of the open path to taper at the start"
+              },
+              "taper_end": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Fraction of the open path to taper at the end"
+              }
+            },
+            "required": [
+              "points",
+              "radius"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "id",
+        "paths"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "edit_path": {
+    "description": "Reshape or restyle one path created in this session, preserving its brush and channels. Omitted settings stay unchanged. Returns the resulting path. Requires Open Painter 0.18 or newer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "stroke": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000.0,
+                  "maximum": 1000000.0
+                },
+                "minItems": 3,
+                "maxItems": 4
+              },
+              "minItems": 2,
+              "maxItems": 512,
+              "description": "World XYZ, optional fourth value scales width from 0 to 4"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0.0001,
+              "maximum": 10,
+              "description": "Scene units"
+            },
+            "curve": {
+              "type": "string",
+              "enum": [
+                "LINEAR",
+                "SMOOTH"
+              ]
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "pattern": {
+              "type": "string",
+              "enum": [
+                "LINE",
+                "DASHES",
+                "DOTS"
+              ]
+            },
+            "pitch": {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 256,
+              "description": "Repeat distance in brush radii, default 8"
+            },
+            "duty": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1,
+              "description": "Dash length as a fraction of pitch before round caps, default 0.5"
+            },
+            "phase": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Shift repeats by a fraction of the pitch"
+            },
+            "offset": {
+              "type": "number",
+              "minimum": -64,
+              "maximum": 64,
+              "description": "Sideways distance in radii"
+            },
+            "separation": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 128,
+              "description": "Two parallel rows this many radii apart, 0 for a single row"
+            },
+            "taper_start": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Fraction of the open path to taper at the start"
+            },
+            "taper_end": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Fraction of the open path to taper at the end"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "stroke",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "measure_material": {
+    "description": "Measure channels on assigned UV texels in Blender, optionally compare with a layer or folder hidden. Reports mask coverage before layer opacity, channel statistics (linear luminance for colors, tilt for normals) and fraction changed by more than 1/255. Requires Share previews and Open Painter 0.18 or newer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "BASE_COLOR",
+              "ROUGHNESS",
+              "METALLIC",
+              "NORMAL",
+              "HEIGHT",
+              "AO",
+              "EMISSION",
+              "OPACITY"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "bounds": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "UV left, bottom, right, top"
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "128",
+            "256",
+            "512"
+          ],
+          "default": "256"
+        }
+      },
+      "required": [
+        "channels"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "destructive": false
+  },
+  "weather_relief": {
+    "description": "Follow painted or procedural height and normal detail with an editable folder for rim wear, recess deposits and AO. Publishes the stack through the source layer. No mesh bake needed. Requires Open Painter 0.18 or newer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "layer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "finish": {
+          "type": "string",
+          "enum": [
+            "STEEL",
+            "BRASS",
+            "COPPER",
+            "LEATHER",
+            "CERAMIC",
+            "STONE"
+          ]
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 16,
+          "description": "Reach in texture pixels, default 3"
+        },
+        "wear": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "deposit": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "occlusion": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fine": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Balance broad edges with fine ones"
+        },
+        "breakup": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "layer"
+      ],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": false
+  },
+  "aging_timeline": {
+    "description": "Inspect the set's current simulated history at up to twelve dates without editing. Returns physical and art-directed amounts. To control custom layers use edit_stack with a GENERATOR mask, generator AGE and age_signal set to an outcome key. Requires Open Painter 0.18 or newer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "years": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "minItems": 1,
+          "maxItems": 12,
+          "description": "Dates between birth and the current age"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
     "destructive": false
   },
   "age_material": {

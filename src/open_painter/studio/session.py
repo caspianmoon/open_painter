@@ -14,6 +14,7 @@ class Session:
         self.current = target or ""
         self.aliases = {}
         self.made = set()  # layers and masks this session created, so it may change them again
+        self.paths = {}  # stroke id -> destination id and last authored content
         self.changes = []
         self.bakes = 0
 
@@ -58,7 +59,8 @@ class Session:
             )
         return identifier
 
-    def remember(self, ts, summary, before, strokes=()):
+    def remember(self, ts, summary, before, strokes=(), edited=None, aging=None):
+        from ..aging.engine import export_settings
         from ..authoring.document import canonical, snapshot
 
         self.changes.append(
@@ -68,9 +70,36 @@ class Session:
                 before=before,
                 after=canonical(snapshot(ts)),
                 strokes=list(strokes),
+                edited=edited,
+                aging=aging,
+                aging_after=export_settings(ts.aging),
+                marks=stroke_state(ts),
+                locks=ts.director_locks,
             )
         )
         del self.changes[:-MAX_UNDO]
+
+
+def content(stroke):
+    """Revisions change on undo, compare actual authored values instead."""
+    from hashlib import sha256
+
+    from ..authoring.document import canonical
+    from ..core.layer_stack import snapshot
+
+    return sha256(canonical(snapshot(stroke)).encode()).digest()
+
+
+def stroke_state(ts):
+    from ..painting.strokes import permits
+
+    keys = {layer.stroke_key for layer in ts.layers if layer.stroke_key}
+    keys.update(m.stroke_key for layer in ts.layers for m in layer.masks if m.stroke_key)
+    return [
+        (s.id, s.order, content(s) if s.path_data else s.revision)
+        for s in ts.id_data.open_painter.strokes
+        if s.layer_key in keys and permits(s, ts)
+    ]
 
 
 def unit(context):

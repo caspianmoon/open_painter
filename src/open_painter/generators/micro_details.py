@@ -11,7 +11,8 @@ import numpy as np
 
 from ..texture_engine.filters import gaussian_blur, _gradient
 
-KINDS = frozenset({'EDGE_WEAR', 'CHIPS', 'DIRT', 'CAVITY_DIRT', 'RUST', 'DRIPS'})
+RELIEF = frozenset({'RELIEF_WEAR', 'RELIEF_CAVITY', 'RELIEF_AO'})
+KINDS = RELIEF | frozenset({'EDGE_WEAR', 'CHIPS', 'DIRT', 'CAVITY_DIRT', 'RUST', 'DRIPS'})
 HEIGHT_GAIN, NORMAL_GAIN = 8.0, 2.5
 
 
@@ -52,6 +53,66 @@ def encode(height, slopes, sigma):
         divergence = _gradient(np.asarray(slopes[0], np.float32))[0] + _gradient(np.asarray(slopes[1], np.float32))[1]
         out[..., 1] = np.clip(gaussian_blur(divergence, sigma) * (NORMAL_GAIN * sigma), -1, 1) * .5 + .5
     return out
+
+
+def horizon(height, sigma):
+    """Eight-direction height obscurance, sampled logarithmically out to three radii.
+
+    Subtract the local slope along each ray so an inclined plane doesn't soil itself.
+    At a step, choose the flatter one-sided derivative so its base still sees the wall.
+    Work a band at a time to bound scratch memory for full-size live preview inputs.
+    """
+    n, w = height.shape
+    reach = max(1, ceil(3 * sigma))
+    offsets = sorted({1, reach, *(2**i for i in range(reach.bit_length()) if 2**i < reach)})
+    out = np.zeros_like(height)
+    cols = np.arange(w)
+    for start in range(0, n, 128):
+        stop = min(n, start + 128)
+        rows = np.arange(start, stop)
+        center = height[start:stop]
+        for dy, dx in ((1, 0), (0, 1), (1, 1), (1, -1)):
+            def sample(d):
+                return height[np.ix_((rows + dy*d).clip(0, n-1), (cols + dx*d).clip(0, w-1))]
+
+            a, b = sample(1) - center, center - sample(-1)
+            slope = np.where(a*b > 0, np.sign(a) * np.minimum(abs(a), abs(b)), 0.)
+            scale = (4 * sigma) / (dx*dx + dy*dy)**.5
+            for sign in (-1, 1):
+                rise = np.zeros_like(center)
+                for d in offsets:
+                    obstruction = (sample(sign*d) - center) / d - sign*slope
+                    # A ray leaving this image has no occluder beyond its edge.
+                    valid_y = (rows + dy*sign*d >= 0) & (rows + dy*sign*d < n)
+                    valid_x = (cols + dx*sign*d >= 0) & (cols + dx*sign*d < w)
+                    np.maximum(rise, obstruction, out=rise, where=valid_y[:, None] & valid_x)
+                rise *= scale
+                out[start:stop] += (rise / np.sqrt(1 + rise*rise)) / 8
+    return out
+
+
+def for_mask(mask, height, slopes):
+    """Share exactly the same strength-independent raster in CPU and live evaluation."""
+    sigma = float(getattr(mask, 'detail_radius', 2.0))
+    kind = getattr(mask, 'generator', '')
+    if kind not in RELIEF:
+        return encode(height, slopes, sigma)
+    if kind == 'RELIEF_AO':
+        # Normal maps encode local slopes, not absolute height. Use only concave
+        # divergence for their contribution so a raised rim can't cancel a shadow.
+        shape = (height if height is not None else slopes[0]).shape
+        result = np.full((*shape, 3), .5, np.float32)
+        if height is not None:
+            result[..., 0] -= .5 * horizon(height, sigma)
+        if slopes is not None:
+            result[..., 1] = np.minimum(.5, encode(None, slopes, sigma)[..., 1])
+        return result
+    # Narrow polished crests and broader shoulders. Blend signed fields before
+    # splitting to avoid painting both dirt and exposed metal on one soft edge.
+    broad = encode(height, slopes, sigma)
+    fine = encode(height, slopes, max(.5, sigma / 3))
+    mix = float(getattr(mask, 'detail_fine', .6))
+    return broad + (fine - broad) * mix
 
 
 def combine(encoded, height_strength, normal_strength):
@@ -96,6 +157,6 @@ def evaluate(ts, mask, rows, cache, resources):
     height, slopes = fields(ts, mask, n, low, high, cache, resources)
     if height is None and slopes is None:
         return None
-    encoded = encode(height, slopes, float(getattr(mask, 'detail_radius', 2.0)))[y0 - low:y1 - low]
+    encoded = for_mask(mask, height, slopes)[y0 - low:y1 - low]
     return combine(encoded, float(getattr(mask, 'detail_height_strength', 1.0)),
                    float(getattr(mask, 'detail_normal_strength', 1.0)))

@@ -50,8 +50,20 @@ scene.camera = bpy.context.object
 scene.camera.data.type = 'ORTHO'
 scene.camera.data.ortho_scale = 2
 report = {}
-for kind in ('WEATHERING_FRONT', 'CORROSION_GRAIN', 'RUNOFF_TRAILS', 'RUNOFF'):
+for kind in ('WEATHERING_FRONT', 'CORROSION_GRAIN', 'RUNOFF_TRAILS', 'RUNOFF',
+             'AGE', 'RELIEF_WEAR', 'RELIEF_CAVITY', 'RELIEF_AO'):
     ts.layers.clear()
+    if kind.startswith('RELIEF_'):
+        source = stack.add(ts, 'FILL', 'Stamped relief')
+        for prop in source.channels:
+            prop.enabled = prop.channel == 'HEIGHT'
+        height = stack.channel_for(source, 'HEIGHT')
+        height.image = images.create('Relief input', n)
+        raised = np.ones((n, n, 4), np.float32)
+        raised[..., :3] = (.5 + .35 * (np.cos(u*60.) * np.sin(v*50.) > .3))[..., None]
+        images.write(height.image, raised)
+        source.publish_output = True
+        anchor = source.id + ':out'
     item = stack.add(ts, 'FILL', kind)
     color = stack.channel_for(item, 'BASE_COLOR')
     color.color = (.3, .2, .1, 1)
@@ -60,9 +72,14 @@ for kind in ('WEATHERING_FRONT', 'CORROSION_GRAIN', 'RUNOFF_TRAILS', 'RUNOFF'):
     color.procedural_detail = 1
     mask = item.masks.add()
     mask.id = kind
-    mask.source = 'GENERATOR' if kind == 'RUNOFF' else 'PROCEDURAL'
-    if kind == 'RUNOFF':
+    mask.source = 'GENERATOR' if kind in {'RUNOFF', 'AGE'} or kind.startswith('RELIEF_') else 'PROCEDURAL'
+    if mask.source == 'GENERATOR':
         mask.generator = kind
+        if kind == 'AGE':
+            mask.age_value = .36
+        if kind.startswith('RELIEF_'):
+            mask.detail_height_anchor = anchor
+            mask.detail_radius, mask.detail_fine = 3.5, .37
     else:
         mask.procedural = kind
     mask.noise_scale, mask.seed = 4, 42
@@ -96,6 +113,8 @@ for kind in ('WEATHERING_FRONT', 'CORROSION_GRAIN', 'RUNOFF_TRAILS', 'RUNOFF'):
     bpy.ops.object.bake(type='EMIT')
     actual = images.pixels(image)[..., :3]
     delta = np.abs(expected[2:-2, 2:-2] - actual[2:-2, 2:-2])
+    if kind.startswith('RELIEF_') or kind == 'AGE':
+        assert np.ptp(expected) > .02, kind
     report[kind] = {'mean_error': float(delta.mean()), 'max_error': float(delta.max())}
     # The Cycles emission bake nudges samples slightly inside triangles;
     # interpolation affects very sharp trail edges.

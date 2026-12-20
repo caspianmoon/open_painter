@@ -21,7 +21,7 @@ INTERNAL = frozenset(
     physical_mapping_version physical_meters_per_unit physical_provenance update_serial provenance
     error rna_type id_data name_full mesh_map folder_id state_data environment_base usage_base
     maintenance_base active_period active_event parent_id last_report last_report_detail
-    padding_migrated directory follow_target active_high""".split()
+    padding_migrated directory follow_target active_high age_value""".split()
 )
 STORES = {
     "Image": "images",
