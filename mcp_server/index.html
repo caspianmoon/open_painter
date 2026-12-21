@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Open Painter MCP · Texture tools for AI</title>
 <style>
-:root{color-scheme:dark;--soft:#a1a1a6;--line:#ffffff21;--blue:#65b4ff}
+:root{color-scheme:dark;--soft:#b4c1b8;--line:#ffffff21;--blue:#c4e6bf}
 *{box-sizing:border-box}
 body{background:#050505;color:#f5f5f7;margin:0;font:16px/1.52 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.018em}
 header,main,footer{margin:auto;width:min(1120px,91%)}
@@ -24,13 +24,14 @@ code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 button,select,.action{font:inherit;font-size:14px;font-weight:550;color:#eee;background:#27272a;border-radius:8px;border:0;padding:10px 14px;cursor:pointer}
 button:hover{background:#36363a}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
 button:disabled{opacity:.65;cursor:progress}
-.action{background:#f5f5f7;color:#101010}.action:hover{background:white}
+.offer{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:14px}.action{background:#d1e8c9;color:#101910;border-radius:60px;padding:12px 19px}.action:hover{background:white;text-decoration:none}
+[hidden]{display:none!important}
 details{margin-top:14px}summary{font-size:14px;cursor:pointer;color:#bec0c4}
 pre{white-space:pre-wrap;padding:16px;background:#111;border-radius:10px}
 blockquote{border-left:2px solid #555;margin:12px 0 0;padding:0 18px;color:#ceced2;font-size:16px}
 section{min-width:0}
 figure{margin:0;background:#131315;border:1px solid var(--line);padding:16px;border-radius:18px}
-figure{padding:clamp(22px,4vw,40px);background:linear-gradient(145deg,#192329,#101012 70%)}
+figure{padding:clamp(22px,4vw,40px);background:linear-gradient(145deg,#1b2921,#101512 70%)}
 figure h2{font-size:24px;letter-spacing:-.03em;margin:0 0 26px}
 ol{margin:0;padding:0;counter-reset:step;list-style:none}
 li{counter-increment:step;position:relative;padding-left:48px}
@@ -45,9 +46,13 @@ footer{font-size:13px;border-top:1px solid var(--line);padding:22px 0 42px;flex-
 </header>
 <main>
 <section>
-<div class="label">Open Painter MCP</div>
-<h1>Direct your materials<br>in Blender.</h1>
-<p>Connect an AI assistant to Open Painter and have it texture your model: name the parts, bake, layer, paint and export. Your computer does the work and keeps your meshes and texture files.</p>
+<div class="label">Open Painter MCP · 28 tools</div>
+<h1>Texture with AI<br>inside Blender.</h1>
+<p>Ask your AI assistant to paint seams, age metal and export maps. Your Blender add-on creates the textures locally and keeps each layer editable.</p>
+<div {{hosted}}>
+<p>Hosted MCP requires Materials+, Teams Growth or Teams Pro. Bring your own AI client.</p>
+<div class="offer"><a class="action" href="https://openpainter.dev/pricing?interval=month">Get Materials+ · $10/mo →</a><a href="https://openpainter.dev/account/mcp">Manage MCP access ↗</a></div>
+</div>
 <h2>Streamable HTTP endpoint</h2>
 <div class="endpoints"><code id="endpoint">{{origin}}/mcp</code><button id="copy">Copy</button></div>
 <details><summary>Client configuration</summary>
@@ -69,14 +74,15 @@ Keep your session token in your client's connection settings. Never paste it int
 <figure>
 <h2>Pair your local add-on</h2>
 <ol>
-<li><strong>Open the workshop</strong><p>In an MCP-enabled build of Open Painter, open the Assistant sidebar and expand Material Workshop.</p></li>
+<li><strong>Open the workshop</strong><p>Install the <a href="https://openpainter.dev/download">free add-on</a> in Blender 5.2+. Open the Assistant sidebar and expand Material Workshop.</p></li>
 <li><strong>Connect this session</strong><p>Allow online access in Blender. Choose what the assistant may do: edit one texture set, set up the scene, see its previews. Click Connect MCP, then Copy Token.</p></li>
-<li><strong>Set up your AI client</strong><p>Add the endpoint and set the bearer token. Ask the assistant to run <code>connection_status</code>.</p></li>
-<li><strong>Work locally</strong><p>See the layers change in Blender and click Open Output for the files. Disconnect to revoke access. A session ends after two idle hours.</p></li>
+<li><strong>Set up your AI client</strong><p>Add the endpoint and paste the token into the client’s private bearer field. Ask the assistant to run <code>connection_status</code>.</p></li>
+<li {{hosted}}><strong>Approve your session</strong><p>Open the returned link on openpainter.dev and check the code. Only approve a session you started. Run <code>connection_status</code> again to confirm. Never paste the Blender token into a website or chat.</p></li>
+<li><strong>Work locally</strong><p>Watch the layers change in Blender. Disconnect when you finish. A session ends after two idle hours or eight hours total.</p></li>
 </ol>
 </figure>
 </main>
-<footer><span>Open Painter · Session relay</span><span>Requests, scene and layer descriptions and the previews you share pass through this service. Nothing is stored.</span></footer>
+<footer><span>Requests, layer and scene details, results and shared previews pass through the relay in memory.</span><span {{hosted}}>A session identifier links to your account for up to eight hours. <a href="https://openpainter.dev/legal/privacy">Privacy ↗</a></span></footer>
 <script>
 const button=document.getElementById('copy')
 button.onclick=async()=>{

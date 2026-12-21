@@ -1,4 +1,4 @@
-"""Opt-in live test. Pair an isolated Blender process with the official or OPEN_PAINTER_RELAY relay."""
+"""Pair an isolated Blender process with a local relay, or opt into the hosted subscription test."""
 
 import asyncio
 import os
@@ -10,7 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-RELAY = os.getenv("OPEN_PAINTER_RELAY", "https://mcp.openpainter.dev").rstrip("/")
+RELAY = os.getenv("OPEN_PAINTER_RELAY", "http://127.0.0.1:8000").rstrip("/")
 ENDPOINT = RELAY + "/mcp"
 
 
@@ -32,6 +32,13 @@ async def client():
                     return result.structuredContent
 
                 status = await call("connection_status")
+                if status.get("requires_activation"):
+                    print("Approve this test session:", status["activation_url"], flush=True)
+                    for _ in range(30):
+                        await asyncio.sleep(2)
+                        status = await call("connection_status")
+                        if not status.get("requires_activation"):
+                            break
                 assert status.get("can_apply"), status
                 assert {
                     "paint_paths",
@@ -146,6 +153,7 @@ def launch():
 
     with tempfile.TemporaryDirectory(prefix="op-pair-") as p:
         env = isolated_environment(p)
+        env["OPEN_PAINTER_RELAY"] = RELAY
         env["OP_TEST_CLIENT"] = sys.executable
         command = [
             sys.executable,

@@ -10,6 +10,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 import uvicorn
 from mcp import types
 from mcp.server.lowlevel import Server
@@ -34,12 +35,17 @@ MAX_POLL = 32 * 1024
 MAX_REPLY = 3 * 1024 * 1024 + 1024
 OFFLINE = "No paired Open Painter is listening. Connect in Blender and configure the session bearer token."
 IMAGE_TYPES = ("image/jpeg", "image/png")
+ACCOUNT = "https://openpainter.dev/account/mcp"
+VERIFY = "https://openpainter.dev/api/v1/billing/mcp/verify"
+UNAVAILABLE = "Unable to verify MCP access. No request was sent to Blender. Try again shortly."
 server = Server(
     "Open Painter",
     website_url=ORIGIN,
     instructions=(
         "All work runs in the artist's connected Blender. Never ask the artist to paste their pairing token into "
-        "chat. Report the returned local file locations.\n"
+        "chat. Call connection_status first. If requires_activation, show the artist the full "
+        "activation_url and code, wait for them to approve it in their account, then retry "
+        "connection_status. Never approve a session for them. Report the returned local file locations.\n"
         "To texture a model, author its material on the mesh and its UVs: inspect_scene, create_texture_set (work "
         "at 1024), list_parts, then tag_parts to name what each part is made of. Use bake_maps for AO, CURVATURE, "
         "POSITION and WORLD_NORMAL so wear, dirt and runoff follow the shape. Read describe_fields topics "
@@ -57,12 +63,31 @@ server = Server(
 )
 
 
+def fingerprint(token):
+    """Public session identifier. Neither the client nor device credential goes to billing."""
+    return hashlib.sha256(("openpainter-mcp-v1:" + token).encode("ascii")).hexdigest()[:24]
+
+
+async def check_access(client, code):
+    if client is None:
+        raise ValueError(UNAVAILABLE)
+    try:
+        response = await client.post(VERIFY, json={"code": code})
+        result = response.json() if response.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, RecursionError):
+        raise ValueError(UNAVAILABLE) from None
+    if not isinstance(result, dict) or type(result.get("allowed")) is not bool:
+        raise ValueError(UNAVAILABLE)
+    return result["allowed"]
+
+
 class Relay:
     """One waiting receiver and one single-use response per paired capability."""
 
     def __init__(self):
         self.waiting = {}
         self.pending = {}
+        self.client = None
 
     async def poll(self, token, body, request):
         if token in self.waiting:
@@ -94,7 +119,7 @@ class Relay:
             self.waiting.pop(token, None)
             inbox.cancel()
 
-    async def call(self, token, name, args):
+    async def receiver(self, token):
         # Allow for the brief HTTPS round trip between consecutive long polls.
         # No job is queued or delivered until the add-on is actually present.
         for attempt in range(11):
@@ -102,10 +127,33 @@ class Relay:
                 raise ValueError("This Blender session is busy.")
             inbox = self.waiting.get(token)
             if inbox is not None and not inbox.done():
-                break
+                return inbox
             if attempt < 10:
                 await asyncio.sleep(0.1)
-        else:
+        return None
+
+    async def call(self, token, name, args):
+        inbox = await self.receiver(token)
+        if inbox is not None and DOMAIN:
+            code = fingerprint(token)
+            if not await check_access(self.client, code):
+                url = f"{ACCOUNT}?code={code}"
+                message = (
+                    "Hosted MCP requires Materials+ or paid Teams. Open this link yourself and "
+                    f"approve the matching session, then retry connection_status: {url}"
+                )
+                if name == "connection_status":
+                    return {
+                        "connected": False,
+                        "requires_activation": True,
+                        "activation_url": url,
+                        "code": code,
+                        "message": message,
+                    }
+                raise ValueError(message)
+            # Long polling can roll over, disconnect or accept a different job during verification.
+            inbox = await self.receiver(token)
+        if inbox is None:
             if name == "connection_status":
                 return {"connected": False, "message": OFFLINE}
             raise ValueError(OFFLINE)
@@ -210,7 +258,10 @@ async def poll(request):
 
 async def home(request):
     return HTMLResponse(
-        (HERE / "index.html").read_text().replace("{{origin}}", ORIGIN),
+        (HERE / "index.html")
+        .read_text()
+        .replace("{{origin}}", ORIGIN)
+        .replace("{{hosted}}", "" if DOMAIN else "hidden"),
         headers={
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
@@ -220,7 +271,13 @@ async def home(request):
 
 
 async def health(request):
-    return JSONResponse({"status": "ok", "mode": "local-blender-relay"})
+    return JSONResponse(
+        {
+            "status": "ok",
+            "mode": "local-blender-relay",
+            "access": "subscription" if DOMAIN else "local",
+        }
+    )
 
 
 class Limit:
@@ -265,8 +322,15 @@ def create_app():
 
     @asynccontextmanager
     async def lifespan(app):
-        async with transport.run():
-            yield
+        async with (
+            transport.run(),
+            httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False) as client,
+        ):
+            relay.client = client
+            try:
+                yield
+            finally:
+                relay.client = None
 
     class Endpoint:
         async def __call__(self, scope, receive, send):

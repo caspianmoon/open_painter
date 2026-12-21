@@ -34,7 +34,7 @@ jobs:
       - name: Offline workshop and relay tests
         run: |
           python -m pip install -r mcp_server/requirements.txt
-          PYTHONPATH=src:. python -m unittest mcp_server.test_mcp
+          PYTHONPATH=src:. python -m unittest mcp_server.test_mcp mcp_server.test_access
   blender-background:
     if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, blender-5.2]

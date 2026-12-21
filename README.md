@@ -9,7 +9,8 @@ It runs inside Blender 5.2 and later, on macOS, Windows and Linux.
 **Texture models with an AI assistant.** [Pair an MCP client](https://mcp.openpainter.dev/)
 with Blender and it can name the parts of your mesh, bake, build and paint the layers, check
 its work in renders and export the maps. You choose what it may do, and the textures are
-made in your Blender. See the [assistant guide](docs/mcp.md).
+made in your Blender. The hosted MCP service requires [Materials+ or paid Teams](https://openpainter.dev/pricing).
+Offline painting and the add-on remain free. See the [assistant guide](docs/mcp.md).
 
 ![Open Painter in Blender](docs/native-painter.png)
 

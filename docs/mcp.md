@@ -28,6 +28,10 @@ have baked AO and curvature and want wear to follow the model.
 
 ## Pair an assistant
 
+The official hosted relay requires [Materials+, Teams Growth or Teams Pro](https://openpainter.dev/pricing).
+Bring your own AI client. Discovering the tools is public. Using them with your
+Blender session requires approval from a paid account.
+
 1. In Blender, enable **Preferences › System › Allow Online Access** if it is disabled.
 2. Open **Assistant › Material Workshop** and choose what the assistant may do before
    you connect. Every option is off by default, and off again for the next session.
@@ -54,9 +58,13 @@ If the client accepts a custom header, use `Authorization` with the value
 `Bearer YOUR_SESSION_TOKEN`. Clients without support for bearer tokens or
 custom HTTP headers cannot pair directly. The endpoint alone allows discovery.
 
-5. Keep Blender open. Ask the assistant to call `connection_status`. It reports what
-   you allowed and any job in progress.
-6. Choose **Disconnect** when finished. Pairing also ends when you load a file or
+5. Keep Blender open. Ask your assistant to run `connection_status` and show
+   you the setup link. Open it on **openpainter.dev**. Check that the code matches
+   the session you initiated and choose **Approve session**. The website never needs
+   the Blender token. Each account can approve one session at a time.
+6. Ask for `connection_status` again to see the permissions and any job in progress.
+   You can revoke relay access in [Account › MCP](https://openpainter.dev/account/mcp).
+7. Choose **Disconnect** when finished. Pairing also ends when you load a file or
    close the add-on, after two hours without a request and after eight hours in all.
    Each new connection uses a new token. A session accepts up to 96 renders, exports
    and swatches, and 2000 requests.
@@ -231,9 +239,10 @@ argument. This example runs with the default file-only permission.
 
 ## What leaves the computer
 
-Blender initiates an outbound HTTPS connection. The relay passes tool names, their
-arguments and their results, and stores none of them. What the results contain
-depends on what you allowed:
+Blender initiates an outbound HTTPS connection. The relay handles tool names,
+arguments and results in memory. A separate session identifier links to your account
+for up to eight hours. The account service checks it before every tool call.
+The results depend on your permissions.
 
 - **Always:** recipes, the built-in catalog, numerical aging results and output names
   relative to your Open Painter folder.

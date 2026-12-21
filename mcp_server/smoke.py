@@ -27,6 +27,9 @@ async def check(origin):
 
         health = await device_http.get(origin + "/health")
         assert health.json()["mode"] == "local-blender-relay"
+        hosted = health.json()["access"] == "subscription"
+        if origin == "https://mcp.openpainter.dev":
+            assert hosted
         assert (await device_http.get(origin + "/files/any/textures.zip")).status_code == 404
         assert (
             await device_http.post(url, headers={"Authorization": "Bearer " + token}, json={})
@@ -55,6 +58,24 @@ async def check(origin):
                         )
                         assert invalid.isError
                         assert not task.done()
+                        if hosted:
+                            status = await session.call_tool("connection_status", {})
+                            data = status.structuredContent
+                            assert data["requires_activation"] and data["connected"] is False
+                            assert data["activation_url"] == (
+                                "https://openpainter.dev/account/mcp?code=" + data["code"]
+                            )
+                            assert token not in str(data) and device not in str(data)
+                            blocked = await session.call_tool(
+                                "create_texture", {"recipe": {"material": "COPPER"}}
+                            )
+                            assert (
+                                blocked.isError
+                                and data["activation_url"] in blocked.content[0].text
+                            )
+                            assert not task.done()
+                            print("PAID_GATE_PASS", len(names), "tools, no dispatch")
+                            return
                         args = {
                             "recipe": {
                                 "material": "COPPER",
