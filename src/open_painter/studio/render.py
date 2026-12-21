@@ -61,13 +61,19 @@ def stack(recipe: Recipe, n):
             mask=cut,
             opacity=0.78,
         )
-    add(
-        "Surface grain",
-        bare * (1 - grain_strength),
-        min(1, rough + 0.15),
-        height=0.52 + 0.15 * grain_strength,
-        mask=grain,
-    )
+    if mat.family == "LEATHER":
+        # Polishing exposes the lighter dome of each pebble. Leave dye in
+        # its sheltered folds and keep the porous pits on a separate layer.
+        add("Burnished grain", np.minimum(bare * 1.44, 1), 0.36, height=0.56, mask=grain)
+        add("Dye in folds", bare * 0.46, 0.66, height=0.464, mask=1 - _smooth(0.05, 0.39, grain))
+    else:
+        add(
+            "Surface grain",
+            bare * (1 - grain_strength),
+            min(1, rough + 0.15),
+            height=0.52 + 0.15 * grain_strength,
+            mask=grain,
+        )
 
     # Convert the simulation's area fractions to thresholds on this seed's
     # field. Preserve the same damage locations as age changes.
@@ -139,6 +145,11 @@ def stack(recipe: Recipe, n):
             height=0.635,
             mask=masks["oxide"] * (1 - chips),
         )
+        if loss > 0.001:
+            # A thin uneven band of oxidized undercoat between intact paint
+            # and bare metal, excluding the intact film and deep chip centers.
+            margin = 4 * chips * (1 - chips)
+            add("Fractured paint edge", color * 0.55, 0.72, 0, 0.565, margin * masks["oxide"], 0.68)
         if recipe.peeling and np.max(chips) > 0:
             # Keep the curled lip on the surviving side of the breach.
             step = max(1, round(n * 0.0025))
@@ -275,15 +286,38 @@ def render(recipe: Recipe, n):
 
 
 def preview(maps):
-    """A lit material swatch. Keep all lighting out of the albedo."""
+    """A shallow curved sample with two studio strip lights, in scene-linear space."""
     normal = maps["NORMAL"] * 2 - 1
     x, y, z = np.moveaxis(normal, -1, 0)
-    lambert = np.clip(0.74 * z - 0.46 * x + 0.49 * y, 0, 1)
-    metal = maps["METALLIC"]
+    n = len(normal)
+    uv = (np.arange(n, dtype=np.float32) + 0.5) / n - 0.5
+    # Tilt the tangent frame across the swatch, preserving local relief.
+    a, b = uv[None, :] * 1.09, uv[:, None] * 0.63
+    x, z = np.cos(a) * x + np.sin(a) * z, np.cos(a) * z - np.sin(a) * x
+    y, z = np.cos(b) * y + np.sin(b) * z, np.cos(b) * z - np.sin(b) * y
+    z = np.clip(z, 0, 1)
+    m = maps["METALLIC"][..., None]
+    color = maps["BASE_COLOR"]
     rough = maps["ROUGHNESS"]
-    sky = np.clip(0.5 + y * z + x * 0.35, 0, 1)
-    highlight = np.exp(-(((sky - 0.63) / (0.04 + 0.24 * rough)) ** 2)) * (1 - rough) ** 2
-    light = (1 - metal) * (0.19 + 0.95 * lambert) + metal * (0.17 + 0.82 * sky + highlight)
-    return (
-        maps["BASE_COLOR"] * light[..., None] + (0.25 * (1 - metal) * highlight)[..., None]
-    ) * maps["AO"][..., None]
+    diffuse = 0.21 + 0.8 * np.clip(0.76 * z - 0.48 * x + 0.45 * y, 0, 1)
+    f0 = 0.04 * (1 - m) + m * color
+    fresnel = f0 + (1 - f0) * (1 - z[..., None]) ** 5
+    rx, ry, rz = 2 * x * z, 2 * y * z, 2 * z * z - 1
+
+    # Integrate the rectangular emitters with a normalized roughness filter.
+    def strip(center, tilt, width, h):
+        d = rx + tilt * ry - center
+        blur = 0.018 + rough**2 * 0.92
+        return (
+            (np.arctan((d + width) / blur) - np.arctan((d - width) / blur))
+            / np.pi
+            * _smooth(0, h, h - np.abs(ry) * 0.66)
+        )
+
+    key = strip(-0.47, 0.42, 0.17, 1.1)
+    rim = strip(0.76, -0.19, 0.08, 1.3)
+    env = 0.17 + 0.29 * (ry + 0.6) ** 2 + (2.4 * key + 1.7 * rim) * _smooth(-0.15, 0.24, rz)
+    lit = (1 - fresnel) * (1 - m) * color * diffuse[..., None] + fresnel * env[..., None]
+    lit *= maps["AO"][..., None]
+    # A soft shoulder preserves the highlight shape on bare metal.
+    return np.minimum(lit, 0.73) + 0.27 * (1 - np.exp(-np.maximum(lit - 0.73, 0) / 0.27))

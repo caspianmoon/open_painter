@@ -1,5 +1,18 @@
 # Changes
 
+## 0.19.0 — Material Workshop
+
+- Make [six new editable finishes](docs/workshop.md) using black lacquer, pebbled
+  hide, turned brass, salt-weathered copper, oiled walnut and celadon glaze.
+- Set relief depth in Blender. Add worn rims, tool marks, clustered pores, mineral
+  deposits or fine cracks. Adjust the seed and preview under two studio lights.
+- Grain follows curved growth rings, leather keeps dye in the folds, and paint
+  damage uses a continuous field to reduce stair steps along chipped edges.
+- A paired assistant can start from a local preset key and override selected
+  settings. Workshop saves the fully expanded recipe alongside the maps.
+- Download the editable 1K materials and the Blender camera project from the
+  [release](https://github.com/caspianmoon/open_painter/releases/tag/v0.19.0).
+
 ## 0.18.0 — Surface paths and relief finishes
 
 - [Draw and edit paths](docs/surface-paths.md) directly on the model. Control repeated

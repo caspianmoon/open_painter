@@ -19,7 +19,7 @@ GUIDES = ("user-guide.md", "texture-workflow-v1.md", "anchor-points.md", "asset-
           "mask-graphs.md", "master-controls.md", "material-aging.md", "material-catalog.md",
           "material-director.md", "material-modules.md", "mcp.md", "mesh-masks.md", "open-graph.md",
           "open-painter-engine.md", "physical-scale.md", "scene-fields.md", "surface-filters.md",
-          "target-renderer.md", "udim-workflow.md", "vector-strokes.md", "surface-paths.md")
+          "target-renderer.md", "udim-workflow.md", "vector-strokes.md", "surface-paths.md", "workshop.md")
 version = tomllib.loads((root / "blender_manifest.toml").read_text(encoding="utf-8"))["version"]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, help="Build a candidate without replacing a published archive")

@@ -15,7 +15,8 @@ from open_painter.studio import contract
 from open_painter.studio.motifs import motif
 from open_painter.studio.presets import PRESETS
 from open_painter.studio.recipe import MASKS, Recipe
-from open_painter.studio.render import render
+from open_painter.studio.render import preview, render
+from open_painter.texture_engine.grain import noise
 from open_painter.texture_engine.tiles import fields
 
 from . import server, stage
@@ -86,6 +87,50 @@ class Local(unittest.TestCase):
                         for layer in layers
                     )
                 )
+
+    def test_short_references_expand_to_portable_recipes(self):
+        import jsonschema
+
+        schema = contract.TOOLS["create_texture"]["inputSchema"]
+        for name, recipe in PRESETS.items():
+            params = {"preset": name, "resolution": 1024, "seed": 83}
+            jsonschema.validate({"recipe": params}, schema)
+            result = Recipe(**params)
+            expected = Recipe(**(recipe | {"resolution": 1024, "seed": 83}))
+            self.assertEqual(result.data, expected.data)
+            self.assertNotIn("preset", json.loads(result.serialize()))
+        for invalid in ({}, {"preset": "absent"}, {"preset": None}, {"preset": []}):
+            with self.assertRaises(ValueError):
+                Recipe(**invalid)
+            with self.assertRaises(jsonschema.ValidationError):
+                jsonschema.validate({"recipe": invalid}, schema)
+        self.assertEqual(Recipe(preset="celadon", layers=[]).layers, [])
+        self.assertTrue(Recipe(preset="celadon").layers)
+
+    def test_wrapped_grain_and_wear_placement(self):
+        u = np.arange(128, dtype=np.float32)[None, :] / 128
+        v = u.T
+        np.testing.assert_allclose(noise(u, v, 52, 13, 9), noise(u - 1, v + 1, 52, 13, 9))
+        data = fields(128, 517, MATERIALS["BRASS"], "continuous", 0.4)
+        rim = motif("rim_wear", 128, 517, 6, "horizontal", data)
+        np.testing.assert_array_equal(rim[12:-12], 0)
+        self.assertGreater(np.ptp(rim[0]), 0.7)
+        lines = motif("tool_marks", 128, 79, 8, "horizontal", data)
+        self.assertGreater(np.std(np.diff(lines, axis=0)), 2 * np.std(np.diff(lines, axis=1)))
+
+    def test_relief_and_preview_preserve_source_maps(self):
+        _, flat = render(Recipe(preset="pebble_hide", height_distance=0), 128)
+        np.testing.assert_array_equal(flat["NORMAL"][..., :2], 0.5)
+        _, maps = render(Recipe(preset="pebble_hide"), 128)
+        np.testing.assert_allclose(np.linalg.norm(maps["NORMAL"] * 2 - 1, axis=-1), 1, atol=1e-5)
+        self.assertGreater(np.ptp(maps["NORMAL"][..., 0]), 0.02)
+        reference = {k: v.copy() for k, v in maps.items()}
+        photo = preview(maps)
+        self.assertTrue(np.isfinite(photo).all() and photo.min() >= 0 and photo.max() <= 1)
+        for key in maps:
+            np.testing.assert_array_equal(maps[key], reference[key])
+        for key in ("BASE_COLOR", "HEIGHT", "ROUGHNESS", "METALLIC"):
+            np.testing.assert_array_equal(flat[key], maps[key])
 
     def test_seed_and_aging_fields(self):
         layers, a = render(Recipe(**PRESETS["shipyard"]), 128)

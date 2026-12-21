@@ -10,6 +10,8 @@ import numpy as np
 from ..aging import model
 from ..aging.environments import ENVIRONMENTS, EVENT_KINDS, MAINTENANCE, USAGE
 from ..aging.materials import MATERIALS
+from .presets import LABELS
+from .presets import PRESETS as STARTERS
 
 
 def choice(values, default=None, **options):
@@ -38,7 +40,7 @@ def obj(properties, required=()):
 
 
 COLOR = dict(type="string", pattern=r"^#[0-9a-fA-F]{6}$", description="sRGB hex color")
-PRESETS = ("custom", "shipyard", "verdigris", "kintsugi", "limed_oak", "enamel", "hammered_brass")
+PRESETS = ("custom", *STARTERS)
 PATTERNS = ("continuous", "panels", "boards", "brick", "hex")
 MASKS = (
     "full",
@@ -57,6 +59,11 @@ MASKS = (
     "halftone",
     "rings",
     "brush",
+    "crazing",
+    "tool_marks",
+    "pores",
+    "mineral_bloom",
+    "rim_wear",
 )
 LAYER = obj(
     dict(
@@ -79,7 +86,11 @@ LAYER = obj(
             ),
             "NORMAL",
         ),
-        mask=choice(MASKS, "full"),
+        mask=choice(
+            MASKS,
+            "full",
+            description="0.19+ adds pores, mineral_bloom, crazing, tool_marks and rim_wear. Horizontal tool marks run along U. Horizontal rim wear exposes the top and bottom of a wrapped strip.",
+        ),
         invert=dict(type="boolean", default=False),
         repeats=dict(
             type="integer",
@@ -143,6 +154,20 @@ SCHEMA = obj(
 )
 
 
+# The archive stores the expanded fields so a saved recipe is independent
+# of future catalog changes. Only the input supports the compact form.
+INPUT_SCHEMA = obj(
+    {
+        **SCHEMA["properties"],
+        "preset": choice(
+            STARTERS,
+            description="0.19+ local starting recipe. Supplied fields override it. A layers array replaces all its accent layers.",
+        ),
+    }
+)
+INPUT_SCHEMA["anyOf"] = [{"required": ["material"]}, {"required": ["preset"]}]
+
+
 def validate(value, spec, key="recipe"):
     kind = spec["type"]
     if kind == "object":
@@ -188,7 +213,14 @@ def linear(hex_color):
 
 class Recipe:
     def __init__(self, **data):
+        preset = None
+        if "preset" in data:
+            preset = validate(data.pop("preset"), INPUT_SCHEMA["properties"]["preset"], "preset")
+            data = STARTERS[preset] | data
         d = validate(data, SCHEMA)
+        self.name = (
+            LABELS[list(STARTERS).index(preset)] if preset else MATERIALS[d["material"]].name
+        )
         self.data = d
         self.color = None
         self.__dict__.update(d)

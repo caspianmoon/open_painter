@@ -1,6 +1,6 @@
 """The public tool table for paired assistants. Plain data: no Blender and no engine code."""
 
-from .recipe import SCHEMA as RECIPE
+from .recipe import INPUT_SCHEMA as RECIPE
 
 
 def obj(properties=None, required=()):
@@ -343,7 +343,7 @@ TOOLS = {
         read=True,
     ),
     "list_materials": tool(
-        "List the swatch material catalog, climates and complete artist preset recipes.",
+        "List the local swatch materials and complete artist recipes. In 0.19+ pass just a preset key and overrides to preview_texture or create_texture.",
         obj(),
         read=True,
     ),

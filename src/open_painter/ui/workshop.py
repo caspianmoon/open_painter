@@ -17,6 +17,7 @@ def preset_changed(self, context):
     self.seed = preset["seed"]
     self.years = preset.get("years", 0)
     self.wear = preset.get("wear", 0.45)
+    self.height_distance = preset.get("height_distance", 0.012)
     self.runoff = preset.get("runoff", 0)
     self.peeling = preset.get("peeling", 0.25)
 
@@ -35,9 +36,19 @@ class OP_WorkshopSettings(bpy.types.PropertyGroup):
     resolution: bpy.props.EnumProperty(
         name="Size", items=[(str(i), str(i), "") for i in (256, 512, 1024)], default="512"
     )
+    height_distance: bpy.props.FloatProperty(
+        name="Relief depth",
+        min=0,
+        max=0.08,
+        default=0.012,
+        precision=5,
+        step=0.01,
+        description="Height range in metres for a one-metre tile. Zero gives a flat normal map",
+    )
     mesh_wear: bpy.props.BoolProperty(name="Use baked edges and dirt")
     overlay: bpy.props.EnumProperty(
-        name="Accent", items=[("none", "None", "")] + [(k, k.title(), "") for k in MASKS[1:]]
+        name="Accent",
+        items=[("none", "None", "")] + [(k, k.replace("_", " ").title(), "") for k in MASKS[1:]],
     )
     color: bpy.props.FloatVectorProperty(
         name="Tint", subtype="COLOR_GAMMA", size=3, default=(1, 0.72, 0.34), min=0, max=1
@@ -78,9 +89,11 @@ class OP_WorkshopSettings(bpy.types.PropertyGroup):
 def recipe(s):
     data = copy.deepcopy(PRESETS[s.preset])
     data.update(
+        preset=s.preset,
         seed=s.seed,
         years=s.years,
         wear=s.wear,
+        height_distance=s.height_distance,
         runoff=s.runoff,
         peeling=s.peeling,
         resolution=int(s.resolution),
@@ -89,7 +102,7 @@ def recipe(s):
     if s.overlay != "none":
         data["layers"].append(
             dict(
-                name=s.overlay.title() + " accent",
+                name=s.overlay.replace("_", " ").title() + " accent",
                 mask=s.overlay,
                 color="#" + "".join(f"{round(c * 255):02x}" for c in s.color),
                 repeats=s.repeats,
@@ -207,7 +220,7 @@ class OP_PT_workshop(PainterPanel, bpy.types.Panel):
             ).action = "OUTPUT"
         layout.separator()
         layout.prop(s, "preset", text="")
-        for key in ("years", "wear", "runoff"):
+        for key in ("years", "wear", "runoff", "height_distance"):
             layout.prop(s, key, slider=True)
         if "paint" in PRESETS[s.preset]:
             layout.prop(s, "peeling", slider=True)

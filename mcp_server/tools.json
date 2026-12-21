@@ -11,7 +11,7 @@
     "destructive": false
   },
   "list_materials": {
-    "description": "List the swatch material catalog, climates and complete artist preset recipes.",
+    "description": "List the local swatch materials and complete artist recipes. In 0.19+ pass just a preset key and overrides to preview_texture or create_texture.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -288,9 +288,15 @@
                       "stripes",
                       "halftone",
                       "rings",
-                      "brush"
+                      "brush",
+                      "crazing",
+                      "tool_marks",
+                      "pores",
+                      "mineral_bloom",
+                      "rim_wear"
                     ],
-                    "default": "full"
+                    "default": "full",
+                    "description": "0.19+ adds pores, mineral_bloom, crazing, tool_marks and rim_wear. Horizontal tool marks run along U. Horizontal rim wear exposes the top and bottom of a wrapped strip."
                   },
                   "invert": {
                     "type": "boolean",
@@ -373,12 +379,40 @@
                 1024
               ],
               "default": 512
+            },
+            "preset": {
+              "type": "string",
+              "enum": [
+                "shipyard",
+                "verdigris",
+                "kintsugi",
+                "limed_oak",
+                "enamel",
+                "hammered_brass",
+                "black_lacquer",
+                "pebble_hide",
+                "turned_brass",
+                "sea_copper",
+                "oiled_walnut",
+                "celadon"
+              ],
+              "description": "0.19+ local starting recipe. Supplied fields override it. A layers array replaces all its accent layers."
             }
           },
-          "required": [
-            "material"
-          ],
-          "additionalProperties": false
+          "required": [],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "material"
+              ]
+            },
+            {
+              "required": [
+                "preset"
+              ]
+            }
+          ]
         }
       },
       "required": [
@@ -656,9 +690,15 @@
                       "stripes",
                       "halftone",
                       "rings",
-                      "brush"
+                      "brush",
+                      "crazing",
+                      "tool_marks",
+                      "pores",
+                      "mineral_bloom",
+                      "rim_wear"
                     ],
-                    "default": "full"
+                    "default": "full",
+                    "description": "0.19+ adds pores, mineral_bloom, crazing, tool_marks and rim_wear. Horizontal tool marks run along U. Horizontal rim wear exposes the top and bottom of a wrapped strip."
                   },
                   "invert": {
                     "type": "boolean",
@@ -741,12 +781,40 @@
                 1024
               ],
               "default": 512
+            },
+            "preset": {
+              "type": "string",
+              "enum": [
+                "shipyard",
+                "verdigris",
+                "kintsugi",
+                "limed_oak",
+                "enamel",
+                "hammered_brass",
+                "black_lacquer",
+                "pebble_hide",
+                "turned_brass",
+                "sea_copper",
+                "oiled_walnut",
+                "celadon"
+              ],
+              "description": "0.19+ local starting recipe. Supplied fields override it. A layers array replaces all its accent layers."
             }
           },
-          "required": [
-            "material"
-          ],
-          "additionalProperties": false
+          "required": [],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "material"
+              ]
+            },
+            {
+              "required": [
+                "preset"
+              ]
+            }
+          ]
         }
       },
       "required": [
@@ -1024,9 +1092,15 @@
                       "stripes",
                       "halftone",
                       "rings",
-                      "brush"
+                      "brush",
+                      "crazing",
+                      "tool_marks",
+                      "pores",
+                      "mineral_bloom",
+                      "rim_wear"
                     ],
-                    "default": "full"
+                    "default": "full",
+                    "description": "0.19+ adds pores, mineral_bloom, crazing, tool_marks and rim_wear. Horizontal tool marks run along U. Horizontal rim wear exposes the top and bottom of a wrapped strip."
                   },
                   "invert": {
                     "type": "boolean",
@@ -1109,12 +1183,40 @@
                 1024
               ],
               "default": 512
+            },
+            "preset": {
+              "type": "string",
+              "enum": [
+                "shipyard",
+                "verdigris",
+                "kintsugi",
+                "limed_oak",
+                "enamel",
+                "hammered_brass",
+                "black_lacquer",
+                "pebble_hide",
+                "turned_brass",
+                "sea_copper",
+                "oiled_walnut",
+                "celadon"
+              ],
+              "description": "0.19+ local starting recipe. Supplied fields override it. A layers array replaces all its accent layers."
             }
           },
-          "required": [
-            "material"
-          ],
-          "additionalProperties": false
+          "required": [],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "material"
+              ]
+            },
+            {
+              "required": [
+                "preset"
+              ]
+            }
+          ]
         },
         "apply_to_set": {
           "type": "boolean",

@@ -58,7 +58,10 @@ server = Server(
         "contribution. Check render_view from several sides and close up before export_textures.\n"
         "Long work returns status Running: call job_status until it finishes, and do not repeat the request. "
         "create_texture makes a flat repeating swatch, which is not how to texture a model; for swatches start "
-        "from list_materials, keep the seed for revisions and preview before creating."
+        "from list_materials, keep the seed for revisions and preview before creating. Use only presets the paired add-on "
+        'lists. With 0.19+ pass a short recipe such as {"preset":"pebble_hide","resolution":1024} '
+        "to preview_texture or create_texture. For custom layers try pores, crazing, mineral_bloom, tool_marks and rim_wear for detail. "
+        "For convincing materials use a close preview to check the physical scale of the grain and relief."
     ),
 )
 

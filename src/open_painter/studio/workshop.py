@@ -110,7 +110,7 @@ def run(context, tool, args, authorized=None):
             m.kind for m in ts.baked_maps if m.image
         }:
             raise ValueError("Bake AO and curvature on the paired texture set first.")
-    label = MATERIALS[recipe.material].name
+    label = recipe.name
     if draft:
         if preview_dir is None:
             preview_dir = tempfile.TemporaryDirectory(prefix="op-swatch-")

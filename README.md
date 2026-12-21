@@ -14,6 +14,13 @@ Offline painting and the add-on remain free. See the [assistant guide](docs/mcp.
 
 ![Open Painter in Blender](docs/native-painter.png)
 
+## Material Workshop
+
+[Explore six new finishes](docs/workshop.md) in Open Painter 0.19. Open the
+[example pack](https://github.com/caspianmoon/open_painter/releases/download/v0.19.0/Open-Painter-Materials-0.19.0.zip)
+for the editable layers, expanded recipes and a Blender camera study with packed maps.
+The materials work offline.
+
 ## What it does
 
 - **[Surface paths and relief finishes](docs/surface-paths.md).** Draw editable seams,

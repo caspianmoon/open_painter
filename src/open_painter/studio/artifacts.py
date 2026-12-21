@@ -160,7 +160,7 @@ def pack(recipe, layers, ao, exr):
         )
     doc = {
         "format_version": VERSION,
-        "name": substrate.name,
+        "name": recipe.name,
         "layers": records,
         "surface": {"height_distance": recipe.height_distance},
     }

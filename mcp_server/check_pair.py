@@ -72,8 +72,8 @@ async def client():
                 print("SURFACE_TOOLS_PASS", status["addon_version"], flush=True)
                 catalog = await call("list_materials")
                 assert len(catalog["materials"]) == 35
-                recipe = catalog["presets"]["kintsugi"]
-                recipe.update(resolution=512)
+                assert {"kintsugi", "pebble_hide", "celadon"} <= catalog["presets"].keys()
+                recipe = {"preset": "pebble_hide", "resolution": 512}
                 condition = await call("simulate_aging", recipe=recipe)
                 assert "outcomes" in condition
                 swatch = await call("preview_texture", recipe=recipe)

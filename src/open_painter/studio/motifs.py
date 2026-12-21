@@ -2,28 +2,10 @@
 
 import numpy as np
 
+from ..texture_engine import grain
 from ..texture_engine.filters import _smooth
+from ..texture_engine.grain import cells
 from ..texture_engine.tiles import field
-
-
-def cells(x, y, count, seed):
-    """Distance to nearest two jittered centres, reusing each across the seam."""
-    rng = np.random.default_rng(seed)
-    offset = 0.14 + 0.72 * rng.random((count, count, 2), dtype=np.float32)
-    u, v = x * count, y * count
-    ix, iy = np.floor(u).astype(np.int32), np.floor(v).astype(np.int32)
-    first = np.full(np.broadcast_shapes(x.shape, y.shape), np.inf, np.float32)
-    second = first.copy()
-    for j in (-1, 0, 1):
-        for i in (-1, 0, 1):
-            a, b = ix + i, iy + j
-            centres = offset[b % count, a % count]
-            d = (u - a.astype(np.float32) - centres[..., 0]) ** 2 + (
-                v - b.astype(np.float32) - centres[..., 1]
-            ) ** 2
-            second = np.minimum(second, np.maximum(first, d))
-            first = np.minimum(first, d)
-    return np.sqrt(first), np.sqrt(second)
 
 
 def motif(kind, n, seed, count, direction, masks):
@@ -35,6 +17,16 @@ def motif(kind, n, seed, count, direction, masks):
         x, y = (x - y, x + y) if direction == "rising" else (x + y, y - x)
     macro = field(n, seed + 201, 6)
     grit = masks["oxide"]
+    if kind == "crazing":
+        return grain.crazing(x, y, seed + 101, n, count, masks["front"], grit)
+    if kind == "tool_marks":
+        return grain.turning(x, y, seed + 121, n, count)
+    if kind == "pores":
+        return grain.pores(x, y, seed + 131, n, count)
+    if kind == "mineral_bloom":
+        return grain.mineral(x, y, seed + 141, count, masks["front"], grit)
+    if kind == "rim_wear":
+        return grain.rim(x, y, seed + 151, count, masks["front"], grit)
     if kind in ("cracks", "hammer"):
         warp = (macro - 0.5) * 0.45 + (masks["front"] - 0.5) * 0.23 + (grit - 0.5) * 0.045
         a, b = cells(

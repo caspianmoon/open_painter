@@ -20,6 +20,10 @@ Material Workshop**. Select a finish and try **Preview**.
 | Safety enamel | Add a falling stripe across the existing rising stripe. |
 | Hammered brass | Place a dark, rough accent in the recesses between polished highlights. |
 
+See the [six new 0.19 finishes](workshop.md) for lacquer, leather, brass, copper,
+walnut and celadon. The **Relief depth** slider sets how strongly height affects
+the exported normal and ambient occlusion maps. The raw height map stays editable.
+
 **Save Maps** writes a new folder under `~/OpenPainter/Textures`. **Open Output**
 reveals the last completed folder. **Add as Layer Folder** also appends the
 editable stack to your active texture set. Hide the folder to compare against the
@@ -114,7 +118,23 @@ An assistant usually works in this order.
   change your own painted or locked layers. Every change is one Blender undo step, and
   `undo_change` reverts the session's last one.
 
-## Art direction with 0.18
+## Workshop recipes with 0.19
+
+Check `connection_status` for the local version and find a key in the
+`presets` object from `list_materials`. Use a compact recipe with
+`preview_texture`, `simulate_aging` or `create_texture` on 0.19 or later.
+
+```json
+{"recipe":{"preset":"pebble_hide","resolution":1024,"height_distance":0.006}}
+```
+
+The add-on expands this locally. Explicit fields override the preset. If you send
+`layers`, that array replaces all its accents. To edit just one accent, copy the
+array from `list_materials` and edit its matching entry. Older add-ons need
+the full recipe returned by that version. A saved `recipe.json` always contains
+all the fields so the artist can reproduce the result after a catalog update.
+
+## Art direction with 0.18 and later
 
 Call `connection_status` first. A paired 0.18 add-on reports its version and supported
 tools. Older versions can still use the original tools. Install the current add-on
@@ -173,7 +193,7 @@ Brush `opacity` adjusts coverage independently.
 | Tool | Result |
 | --- | --- |
 | `connection_status` | Reports whether Blender is listening, what you allowed and any running job. |
-| `list_materials` | Returns the local substrate list and six complete starter recipes. |
+| `list_materials` | Returns the local substrate list and complete starter recipes (12 in 0.19). |
 | `simulate_aging` | Calculates the finish's condition and wear in Blender. |
 | `preview_texture` | Shows a lit 256 px tile in the Workshop. |
 | `create_texture` | Saves maps, recipe, preview and smart material locally. Set `apply_to_set` to true to append a folder when authorized. |

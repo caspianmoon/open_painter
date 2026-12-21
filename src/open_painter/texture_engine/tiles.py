@@ -4,6 +4,7 @@ import numpy as np
 
 from ..generators.edge_wear import edge_wear
 from .filters import _smooth, height_to_normal
+from .grain import noise, pebbles
 from .procedurals import _tapered_trace
 
 
@@ -61,9 +62,12 @@ def fields(n, seed, material, pattern, wear):
     # Offset the broad shapes by a periodic vector field to break the grid.
     offset_x = field(n, seed + 7, 11) + 0.35 * fine
     offset_y = field(n, seed + 8, 11) + 0.35 * grit
-    ix = ((u + 0.065 * offset_x) * n).astype(np.int32) % n
-    iy = ((v + 0.065 * offset_y) * n).astype(np.int32) % n
-    front = 0.42 * macro[iy, ix] + 0.26 * mid[iy, ix] + 0.19 * fine + 0.13 * grit
+    # Sample at continuous coordinates. Quantizing the displacement first made
+    # damage boundaries develop stair steps and shift when changing resolution.
+    x, y = u + 0.047 * offset_x, v + 0.047 * offset_y
+    coarse = noise(x, y, seed, 5)
+    middle = noise(x + y, x - y, seed + 1, 13)
+    front = 0.42 * coarse + 0.26 * middle + 0.19 * fine + 0.13 * grit
     # A second field carries material-specific microstructure. Islands of
     # damage grow across it without inflating the height of the whole island.
     family = material.family
@@ -84,14 +88,24 @@ def fields(n, seed, material, pattern, wear):
             radial = np.hypot(x, (0.12 + 0.7 * depth[board]) + t * 0.51)
             phase = radial * (6 + width[board] * 7) + warp * 0.88 + macro * 0.18
         else:
-            phase = u * 31 + warp * 1.7 + 0.6 * macro
+            # A rift cut through arched annual rings. Use an integer number of
+            # cycles around each axis so ends still join after domain warping.
+            bend = 0.048 * np.sin(2 * np.pi * (v + 0.09 * macro)) + 0.03 * warp
+            radial = np.sin(2 * np.pi * (u + bend))
+            phase = 18 * np.hypot(radial, 0.54 + 0.27 * np.cos(2 * np.pi * v)) + 0.36 * macro
         for x, y in np.random.default_rng(seed + 30).random((5, 2), dtype=np.float32):
             dx, dy = (u - x + 0.5) % 1 - 0.5, (v - y + 0.5) % 1 - 0.5
             r2 = (dx / 0.026) ** 2 + (dy / 0.067) ** 2
             falloff = np.exp(-r2)
             phase = phase + falloff * (2.8 * np.sqrt(r2) + 1.2 * np.tanh(dx * 140))
-        growth = np.sin(np.float32(2 * np.pi) * phase)
-        grain = 0.37 * field(n, seed + 5, 170, 9) + 0.23 * macro + 0.40 * (growth * 0.5 + 0.5) ** 3
+        # Fibres follow the distorted cut, including through the knots. Pores
+        # cluster on the earlywood side rather than striping the whole board.
+        phase = phase.astype(np.float32) + 0.12 * field(n, seed + 15, 43, 11)
+        growth = np.sin(np.float32(2 * np.pi) * phase) * 0.5 + 0.5
+        base = u + 0.022 * (warp - 0.5) + 0.003 * (mid - 0.5)
+        fibre = noise(base, v, seed + 5, 229, 14)
+        vessel = _smooth(0.52, 0.85, noise(base, v, seed + 16, 413, 57))
+        grain = 0.24 * fibre + 0.15 * macro + 0.29 * growth**5 + 0.32 * vessel * (1 - 0.72 * growth)
         if pattern == "boards":
             grain = grain * 0.88 + tone[board] * 0.21
     elif family == "TEXTILE":
@@ -106,7 +120,7 @@ def fields(n, seed, material, pattern, wear):
         veins = np.sin(2 * np.pi * (u * 2 + v + macro + 0.5 * mid + 0.15 * fine))
         grain = 0.62 + 0.23 * front - 0.58 * np.exp(-45 * veins * veins)
     elif family == "LEATHER":
-        grain = 0.6 * np.abs(2 * fine - 1) ** 0.4 + 0.3 * grit + 0.1 * macro
+        grain = pebbles(u, v, seed + 70, n, macro, fine)
     else:
         grain = 0.35 * mid + 0.25 * fine + 0.4 * grit
         if family == "MINERAL":
