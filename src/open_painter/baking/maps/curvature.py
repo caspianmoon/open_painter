@@ -188,11 +188,11 @@ def curvature_steps(context, ts, kinds=EDGE_MAP_KINDS):
     def current():
         return next(item for item in scene.open_painter.texture_sets if item.id == set_id)
     yield 0.02
-    result = {}
+    result, shapes = {}, {}
     try:
         for position, kind in enumerate(kinds):
             ts = current()
-            result[kind] = bake_curvature_reach(context, ts, kind, radii[kind])
+            result[kind] = bake_curvature_reach(context, ts, kind, radii[kind], shapes=shapes)
             yield 0.15 + 0.83 * (position + 1) / len(kinds)
     except BaseException:
         # Stopped (GeneratorExit from the modal's Esc/cancel) or failed part-way:

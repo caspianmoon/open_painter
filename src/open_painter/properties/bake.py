@@ -146,7 +146,8 @@ class OP_BakeSettings(bpy.types.PropertyGroup):
         ('SCENE', 'Scene Device',
          "Use the current scene's Cycles device; falls back to CPU when no Cycles GPU device is enabled"),
         ('AUTO', 'Auto (GPU if available)',
-         'Bake on an enabled Cycles GPU device whenever one is available, otherwise CPU'),
+         'Bake on an enabled Cycles GPU device, otherwise CPU. A part too small to gain from the GPU '
+         'bakes on the CPU: starting the GPU would take longer than the bake'),
     ], default='AUTO')
     separate_cage_distance: bpy.props.BoolProperty(name="Separate Cage Extrusion", default=False,
         description="Use a separate ray-origin extrusion; older projects retain Ray Distance for both values")
@@ -203,4 +204,13 @@ class OP_BakeSettings(bpy.types.PropertyGroup):
         default="AUTO",
     )
     cage_object: bpy.props.PointerProperty(name="Cage Object", type=bpy.types.Object)
-    samples: bpy.props.IntProperty(name="Samples", default=16, min=1, max=1024)
+    samples: bpy.props.IntProperty(
+        name="Samples",
+        description="Rays per texel of the normal and ambient occlusion bakes. The grain that "
+        "few rays leave in the occlusion is cleaned out afterwards",
+        # New sets are given more (``texture_set_manager.create``). Blender stores no value that
+        # nobody set, so another default here would put the maps of older files out of date.
+        default=16,
+        min=1,
+        max=1024,
+    )

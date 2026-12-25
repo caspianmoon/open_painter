@@ -1,13 +1,22 @@
 """Flat artwork for decals: shapes and lettering drawn to a straight-alpha linear RGBA array.
 
 Rows run bottom to top, as Blender images store them. Coordinates are fractions of the artwork.
+
+A decal's image remembers what it shows, so ``refit`` can draw it again when the texture set's
+resolution changes: the stack reads images with bilinear filtering and no smaller copies, and
+lettering drawn for one size is stair-stepped at a smaller one and soft at a larger one.
 """
+
+import functools
+import json
 
 import numpy as np
 
 from .values import ToolError, color, font
 
 MAX_SIDE = 4096
+KEY = "open_painter_artwork"  # on an image: what it shows
+PER_TEXEL = 3  # artwork pixels along one texel, each the average over the texel around it
 
 
 def _box(shape, inside, left, bottom, right, top):
@@ -153,8 +162,19 @@ def bleed(rgb, alpha):
     return rgb
 
 
-def rasterize(art, extent, pixels):
-    """(height, width, 4) straight-alpha linear color of ``art`` on a ``extent`` shaped canvas."""
+def soften(values):
+    """Each pixel as the mean of itself and its eight neighbors, the border repeated."""
+    values = np.pad(values, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    values = values[:-2] + values[1:-1] + values[2:]
+    return (values[:, :-2] + values[:, 1:-1] + values[:, 2:]) / np.float32(9)
+
+
+def rasterize(art, extent, pixels, soft=False):
+    """(height, width, 4) straight-alpha linear color of ``art`` on a ``extent`` shaped canvas.
+
+    ``soft`` is for artwork with ``PER_TEXEL`` pixels to a texel: every pixel then holds what a
+    whole texel around it sees, so the one point a texel samples gives clean edges anywhere.
+    """
     longest = max(extent)
     width, height = (max(16, int(round(pixels * side / longest))) for side in extent)
     factor = 2 if max(width, height) * 2 <= MAX_SIDE else 1
@@ -172,8 +192,142 @@ def rasterize(art, extent, pixels):
             )
     if factor == 2:
         canvas = halve(canvas)
+    if soft:
+        canvas = soften(canvas)
     alpha = np.clip(canvas[..., 3], 0, 1)
     if not alpha.any():
         raise ToolError("art: nothing is visible inside the artwork")
     rgb = canvas[..., :3] / np.maximum(alpha, 1e-6)[..., None]
     return np.dstack([np.clip(bleed(rgb, alpha), 0, 1), alpha]).astype(np.float32)
+
+
+def shaded(drawn, channel, value):
+    """A channel's picture of drawn artwork: its colors, its glow, or one value in its shape."""
+    if channel == "BASE_COLOR":
+        return drawn
+    if channel == "EMISSION":
+        return np.dstack([drawn[..., :3] * np.float32(value), drawn[..., 3]])
+    return np.dstack([np.full((*drawn.shape[:2], 3), value, np.float32), drawn[..., 3]])
+
+
+def fitting(extent, spread, resolution):
+    """(pixels, soft) of artwork for the texels under a decal of a ``resolution`` px wide set.
+
+    ``spread`` is the density of the faces under the decal, as UV area per unit of surface.
+    """
+    texels = resolution * max(extent) * spread**0.5 if spread else resolution / 8
+    pixels = int(np.clip(PER_TEXEL * texels, 32, 2048))
+    return pixels, pixels >= 2 * texels
+
+
+def remember(image, art, extent, spread, soft, channel, value):
+    """Keep with a decal's image what it shows, for ``refit``."""
+    image[KEY] = json.dumps(
+        dict(
+            drawing=dict(art=art, extent=list(extent)),
+            spread=float(spread),
+            soft=bool(soft),
+            channel=channel,
+            value=value,
+        )
+    )
+
+
+def _drawer():
+    """``rasterize`` for a note of ``remember``. A decal's channels follow each other: one drawing."""
+
+    @functools.lru_cache(maxsize=2)
+    def drawn(drawing, pixels, soft):
+        told = json.loads(drawing)
+        return rasterize(told["art"], told["extent"], pixels, soft)
+
+    return drawn
+
+
+def _untouched(image, told, drawn):
+    """Whether a picture still shows what was drawn into it.
+
+    An undo takes the note back and leaves the pixels, which may be the other drawing.
+    """
+    from ..core import image_manager
+
+    found, drawing = image_manager.pixels(image), json.dumps(told["drawing"])
+    for soft in (told["soft"], not told["soft"]):
+        shows = shaded(drawn(drawing, max(image.size), soft), told["channel"], told["value"])
+        if found.shape == shows.shape and np.abs(found - shows).max() <= 1 / 255:
+            return True
+    return False
+
+
+def painted_on(images):
+    """Whether somebody has painted on one of these pictures since it was drawn for a decal."""
+    drawn = _drawer()
+    for image in images:
+        note = image.get(KEY) if image else None
+        try:
+            if note and not _untouched(image, json.loads(note), drawn):
+                return True
+        except ToolError:
+            pass  # its font is missing here, so there is nothing to compare it with
+    return False
+
+
+def _pictures(ts):
+    """(image, what it shows, wanted size) of every decal image of ``ts`` that can be redrawn."""
+    for layer in ts.layers:
+        if layer.decal_inline:
+            for prop in layer.channels:
+                note = prop.image.get(KEY) if prop.image else None
+                if note:
+                    told = json.loads(note)
+                    size = fitting(layer.decal_extent, told["spread"], int(ts.resolution))
+                    yield prop.image, told, size
+
+
+def refit(ts):
+    """Draw the decal artwork of a set again for the resolution the set has now.
+
+    An image that several sets show follows the largest of them. One that was painted on since,
+    or whose font this computer does not have, stays as it is. Called wherever a resolution may
+    have moved: when it is set, after an undo or redo, and when a file opens.
+    """
+    try:
+        _refit(ts)
+    except Exception as error:
+        from ..utils.logging import logger
+
+        logger.warning("Decal artwork keeps its size: %s", error)
+
+
+def _refit(ts):
+    import bpy
+
+    from ..core import image_manager
+
+    pictures = {image.as_pointer(): (image, told) for image, told, _ in _pictures(ts)}
+    if not pictures:
+        return
+    wanted = {}
+    for scene in bpy.data.scenes:
+        project = getattr(scene, "open_painter", None)
+        for other in project.texture_sets if project else ():
+            for image, _, size in _pictures(other):
+                key = image.as_pointer()
+                wanted[key] = max(size, wanted.get(key, size))
+
+    drawn = _drawer()
+    for key, (image, told) in pictures.items():
+        pixels, soft = wanted[key]
+        if pixels == max(image.size) and soft == told["soft"]:
+            continue
+        try:
+            if not _untouched(image, told, drawn):
+                continue
+            drawing = drawn(json.dumps(told["drawing"]), pixels, soft)
+        except ToolError:
+            continue
+        after = shaded(drawing, told["channel"], told["value"])
+        height, width = after.shape[:2]
+        image.scale(width, height)
+        image_manager.write(image, after)
+        image[KEY] = json.dumps(dict(told, soft=bool(soft)))

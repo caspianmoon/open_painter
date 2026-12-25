@@ -1,6 +1,7 @@
 """Render actual composed texture materials on a beveled UV preview object."""
 import sys
 import argparse
+import gc
 import json
 import math
 import hashlib
@@ -65,24 +66,69 @@ scene.view_settings.view_transform = 'AgX'
 scene.view_settings.look = 'None'
 scene.view_settings.exposure = 0
 scene.view_settings.gamma = 1
+
+
+def material_ball(segments=128, half=.06, depth=.05, bevel=.014):
+    """A ball of radius 1 with two machined channels.
+
+    Wear needs an edge and dirt a corner: soft dents show neither. One unbroken UV island exposes
+    oversized masks and repetition, and V follows the profile's length, so that a channel's
+    walls have as many texels as the ball.
+    """
+    path = [(0, 1)]                                       # angle from the pole, radius
+    for middle in (1.07, math.pi - 1.07):
+        path += [(middle - half, 1), (middle - half, 1 - depth), (middle + half, 1 - depth), (middle + half, 1)]
+    path = np.array([*path, (math.pi, 1)])
+    points = [path[:1]]
+    for before, corner, after in zip(path, path[1:], path[2:]):
+        start, end = (corner + (to - corner) / np.linalg.norm(to - corner) * bevel for to in (before, after))
+        t = np.linspace(0, 1, 7)[:, None]
+        points.append((1 - t) ** 2 * start + 2 * t * (1 - t) * corner + t * t * end)
+    points.append(path[-1:])
+    rings = [points[0][0]]
+    for start, end in zip(np.concatenate(points), np.concatenate(points)[1:]):
+        # A ring close to each bevel keeps its shading from bleeding over the ball.
+        steps = max(1, round((end[0] - start[0]) / .05))
+        stops = np.linspace(0, 1, steps + 1)[1:]
+        if steps > 1:
+            stops = np.unique([.08, *stops, .92])
+        rings += [start + (end - start) * stop for stop in stops]
+    angle, radius = np.array(rings).T
+    profile = np.stack((radius * np.sin(angle), radius * np.cos(angle)), 1)
+    length = np.concatenate(([0], np.cumsum(np.linalg.norm(np.diff(profile, axis=0), axis=1))))
+    turn = np.arange(segments) / segments * 2 * math.pi
+    around, last = profile[1:-1], len(rings) - 2
+    vertices = [(rho * math.cos(a), rho * math.sin(a), z) for rho, z in around for a in turn]
+    top, bottom = len(vertices), len(vertices) + 1
+    faces, uvs = [], []
+    v = 1 - length / length[-1]
+    for i in range(segments):
+        j, left, right = (i + 1) % segments, i / segments, (i + 1) / segments
+        faces.append((top, i, j))
+        uvs += [((left + right) / 2, 1), (left, v[1]), (right, v[1])]
+        for k in range(last - 1):
+            faces.append((k * segments + i, (k + 1) * segments + i, (k + 1) * segments + j, k * segments + j))
+            uvs += [(left, v[k + 1]), (left, v[k + 2]), (right, v[k + 2]), (right, v[k + 1])]
+        faces.append(((last - 1) * segments + i, bottom, (last - 1) * segments + j))
+        uvs += [(left, v[last]), ((left + right) / 2, 0), (right, v[last])]
+    data = bpy.data.meshes.new('Preview ball')
+    data.from_pydata([*vertices, (0, 0, 1), (0, 0, -1)], [], faces)
+    data.uv_layers.new(name='UVMap').uv.foreach_set('vector', np.array(uvs, np.float32).ravel())
+    data.shade_smooth()
+    ball = bpy.data.objects.new('Preview ball', data)
+    scene.collection.objects.link(ball)
+    bpy.context.view_layer.objects.active = ball
+    ball.select_set(True)
+    return ball
+
+
 if args.shape == 'curved':
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=64, radius=1)
+    mesh = material_ball()
 else:
     bpy.ops.mesh.primitive_cube_add(size=1.6)
-mesh = bpy.context.object
-# A real inset cavity is essential: a wholly convex sample cannot demonstrate
-# cavity grime, patina or grease. Boolean geometry is baked before any recipe.
-if args.shape == 'curved':
-    # Continuous original sphere UVs expose oversized masks and repetition.
-    # Two shallow actual geometric grooves also exercise baked cavity/edge data.
-    for vertex in mesh.data.vertices:
-        z = vertex.co.z
-        depression = .025 * sum(math.exp(-((z - center) / .035) ** 2)
-                                for center in (-.48, .48))
-        vertex.co *= 1 - depression
-    for polygon in mesh.data.polygons:
-        polygon.use_smooth = True
-else:
+    mesh = bpy.context.object
+    # A real inset cavity is essential: a wholly convex sample cannot demonstrate
+    # cavity grime, patina or grease. Boolean geometry is baked before any recipe.
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -.75, 0))
     cutter = bpy.context.object
     cutter.scale = (1.05, .72, .96)
@@ -119,6 +165,7 @@ for location, energy, size, color in lighting:
 ts = sets.create(scene, 'Material preview', args.texture_size)
 sets.assign(scene, ts, mesh)
 ts.bake.selected_to_active = False
+ts.bake.device = 'CPU'  # the same maps on every machine, and a third of the memory
 ts.bake.curvature_width = 6
 bpy.context.view_layer.update()
 bake_selected(bpy.context, ts)
@@ -195,4 +242,9 @@ for name in selected:
                     'height_stats': stats, 'source_sha256': sources})
     (path / 'render-context.json').write_text(json.dumps(context, indent=2), encoding="utf-8")
     print('CATALOG_PREVIEW', name, round(perf_counter()-start,3), flush=True)
+    # The next material reads other pictures: kept, fifty materials' worth of them fill the memory.
+    ts.layers.clear()
+    for image in [item for item in bpy.data.images if item.get('open_painter_generated_source') and not item.users]:
+        bpy.data.images.remove(image)
+    gc.collect()
 open_painter.unregister()

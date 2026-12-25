@@ -75,7 +75,8 @@ def config():
     )
 
 
-def disconnect(message="Disconnected", timer=False):
+def disconnect(message="Disconnected", timer=False, closing=False):
+    """``closing``: the file goes away as well, and its undo steps with it."""
     global connection, token, session, label, written, pending, answer, job
     if not timer and bpy.app.timers.is_registered(tick):
         bpy.app.timers.unregister(tick)
@@ -83,6 +84,8 @@ def disconnect(message="Disconnected", timer=False):
         _, _, steps = job
         job = None
         steps.close()
+        if not closing:
+            keep_maps()
     if connection:
         connection.close()
     connection = None
@@ -117,7 +120,8 @@ def committed(name, args):
     global pending, answer
     pending, answer = (name, args), None
     try:
-        bpy.ops.open_painter.workshop_commit()
+        # An operator that Python calls leaves no undo step unless the call asks for one.
+        bpy.ops.open_painter.workshop_commit("EXEC_DEFAULT", True)
         if isinstance(answer, Exception):
             raise answer
         if answer is None:
@@ -212,17 +216,24 @@ def advance():
     except StopIteration as done:
         job = None
         workshop.status = name.replace("_", " ").capitalize() + " finished"
-        if name == "bake_maps":
-            undo_step("Paired Bake")
+        keep_maps()
         reply(identifier, result=done.value)
     except Exception as error:
         job = None
+        keep_maps()
         reply(identifier, result=failed(name, error))
 
 
-def undo_step(message):
+def keep_maps():
+    """One undo step for the maps a bake has stored, also when it stopped before the last one.
+
+    Without it the artist's next undo would take the maps back together with their own change.
+    """
+    if session is None or not session.landed:
+        return
+    session.landed = 0
     try:
-        bpy.ops.ed.undo_push(message=message)
+        bpy.ops.ed.undo_push(message="Paired Bake")
     except RuntimeError:
         pass  # No undo stack in this context.
 
@@ -265,7 +276,7 @@ def tick():
 
 @persistent
 def close_session(_=None):
-    disconnect()
+    disconnect(closing=True)
     workshop.cleanup()
 
 

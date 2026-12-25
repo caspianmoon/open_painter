@@ -14,6 +14,7 @@ class OP_OT_bake_queue(bpy.types.Operator):
     _set_pointer = 0
     running_set_id = ''      # the set a live queue serves ('' when idle)
     stop_requested = False   # set by open_painter.bake_stop; honoured at the next map boundary
+    takes_keys = False       # whether Esc reaches it: a paired assistant's bake has no window
 
     def _set(self, context):
         """The captured set, or None when the sets changed underneath the queue."""
@@ -27,7 +28,7 @@ class OP_OT_bake_queue(bpy.types.Operator):
         self._job = self._timer = None
         self._last_timer_duration = 0.
         OP_OT_bake_queue.running_set_id = ''
-        OP_OT_bake_queue.stop_requested = False
+        OP_OT_bake_queue.stop_requested = OP_OT_bake_queue.takes_keys = False
         try:
             if job is not None:
                 job.close()
@@ -64,6 +65,7 @@ class OP_OT_bake_queue(bpy.types.Operator):
             self._timer = context.window_manager.event_timer_add(.1, window=context.window)
             self._last_timer_duration = self._timer.time_duration
             context.window_manager.modal_handler_add(self)
+            OP_OT_bake_queue.takes_keys = True
         except Exception as exc:
             self.finish(context)
             ts = self._set(context)

@@ -142,12 +142,12 @@ def pack(recipe, layers, ao, exr):
                 },
             ),
             dict(
-                generator="EDGE_WEAR",
+                generator="WORN_EDGES",
                 amount=recipe.wear,
-                contrast=1.8,
+                contrast=6,
                 seed=recipe.seed,
-                noise_strength=0.72,
-                noise_scale=42,
+                noise_strength=1,
+                noise_scale=64,
             ),
         )
         append(

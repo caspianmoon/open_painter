@@ -64,7 +64,7 @@ def main():
     measure = dict(
         layer=ids["folder"], channels=["BASE_COLOR", "HEIGHT", "NORMAL", "AO", "METALLIC"]
     )
-    refused("Share previews", "measure_material", **measure)
+    refused("See its renders", "measure_material", **measure)
     bridge.session.grants.add("VIEWS")
     serial = ts.edit_serial
     report = ok("measure_material", **measure)

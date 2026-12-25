@@ -85,10 +85,12 @@ def assign(ts, layer, cmd, bundle_id, generated):
                   filtering=reference["filtering"], tiling=reference["tiling"],
                   triplanar_hardness=reference["triplanar_hardness"])
     physical_frame = {key: reference[key] for key in
-                      ("material_frame", "material_origin", "material_axis_u", "material_axis_v", "material_directional")}
+                      ("material_frame", "material_origin", "material_axis_u", "material_axis_v", "material_directional",
+                       "material_member_offset")}
     if reference.get("material_mapping_version") != 1:
         physical_frame.update(material_frame="OBJECT", material_origin=[0, 0, 0],
-                              material_axis_u=[1, 0, 0], material_axis_v=[0, 1, 0], material_directional=False)
+                              material_axis_u=[1, 0, 0], material_axis_v=[0, 1, 0], material_directional=False,
+                              material_member_offset=0)
     for prop in layer["channels"]:
         key = prop["channel"]
         if key not in mapped:

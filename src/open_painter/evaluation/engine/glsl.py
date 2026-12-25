@@ -22,7 +22,7 @@ GLSL_TYPES = {VALUE: 'float', VECTOR: 'vec3', RGBA: 'vec4'}
 LUMINANCE = (0.2126, 0.7152, 0.0722)
 
 # Group input sockets a unit reads from the engine rather than from another node.
-BUILTIN_INPUTS = {'UV', 'Position', 'Normal'}
+BUILTIN_INPUTS = {'UV', 'Position', 'Normal', 'Span'}
 
 
 class Unsupported(ValueError):
@@ -447,10 +447,10 @@ class Translator:
         self._set(node.outputs['Normal'], self._geometry('normal'), VECTOR)
         self._set(node.outputs['True Normal'], self._geometry('normal'), VECTOR)
 
-    def _geometry(self, kind):
+    def _geometry(self, kind, part='xyz'):
         name = self._sampler(('geometry', kind), kind)
         # Clamped: a set without assigned geometry binds a one-texel neutral surface.
-        return f'texelFetch({name}, min(op_texel, textureSize({name}, 0) - 1), 0).xyz'
+        return f'texelFetch({name}, min(op_texel, textureSize({name}, 0) - 1), 0).{part}'
 
     def _node_ShaderNodeTexCoord(self, node):
         self._set(node.outputs['UV'], 'vec3(op_uv, 0.0)', VECTOR)
@@ -474,7 +474,7 @@ class Translator:
                   self._variable(VECTOR, f'op_normalize(mix({normal}, {mapped}, max({strength}, 0.0)))'))
 
     def _node_OPProcedural(self, node):
-        from .procedural_glsl import canonical, function_name, KINDS
+        from .procedural_glsl import canonical, function_name, KINDS, SPATIAL
         kind = canonical(node.kind)
         if kind not in KINDS:
             raise Unsupported(f'Procedural source {node.kind}')
@@ -485,7 +485,7 @@ class Translator:
         low = self.input(node.inputs['Seed Low'], VALUE)
         seed = f'(uint(floor({high} + 0.5)) * 65536u + uint(floor({low} + 0.5)))'
         self._set(node.outputs[0], self._variable(
-            VALUE, f'{function_name(kind)}(({coordinate}).xy, {scale}, {seed})'))
+            VALUE, f'{function_name(kind)}({coordinate if kind in SPATIAL else f"({coordinate}).xy"}, {scale}, {seed})'))
 
     def _node_OPSpatialFilter(self, node):
         child = Translator(self.graph, self.unit, self.inline)
@@ -508,6 +508,8 @@ class Translator:
                 self._set(socket, self._geometry('position'), VECTOR)
             elif name == 'Normal':
                 self._set(socket, self._geometry('normal'), VECTOR)
+            elif name == 'Span':   # projection.spans, beside the position (runtime._build_geometry)
+                self._set(socket, self._geometry('position', 'w'), VALUE)
             elif name in {'In', 'In:Alpha', 'Grouped', 'Grouped:Alpha'}:
                 kind = 'backdrop' if name.startswith('In') else 'grouped'
                 # A constant backdrop is a 1x1 texture: the fetch clamps into it.
@@ -612,8 +614,11 @@ def translate(graph, unit, inline=frozenset()):
     from ...native_bridge.lifecycle import active_library
     lib = active_library()
     if lib is not None and hasattr(lib, 'op_ir_compile'):
-        from ...native_bridge.compiler import Snapshot
-        return Snapshot(lib, graph, unit, inline).translate()
+        from ...native_bridge.compiler import Snapshot, UnknownPattern
+        try:
+            return Snapshot(lib, graph, unit, inline).translate()
+        except UnknownPattern:
+            pass   # built before the add-on learnt this pattern: only this unit takes the slower path
     return Translator(graph, unit, inline).translate()
 
 

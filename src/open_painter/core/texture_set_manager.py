@@ -22,6 +22,7 @@ def create(scene: bpy.types.Scene, name: str = "Texture Set", resolution=None):
     from ..evaluation.shader_preview import texture_sets_changed
     texture_sets_changed(scene)   # the array may have been reallocated under live sessions
     ts.id, ts.name = new_id(), name
+    ts.bake.samples = 32   # more than the property's default, which older files count on
     from .layer_store import ensure
     ensure(ts)   # the stack's hidden store, before anything adds a layer
     if resolution is not None:

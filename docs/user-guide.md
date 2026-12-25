@@ -12,7 +12,8 @@ A tour of the main workflow, the export presets and how projects are stored. Fea
 4. Click **Bake Mesh Maps** in the tool header to open the **Bake** tab (Setup, Maps, Results). Under Setup, select
    high-poly objects and click **Add Selected**, then set the ray distance. Maps shows every map's real state
    (Missing, Up to Date, Out of Date, Baking, Failed or Not Checked); **Select** picks the maps the material reads,
-   **Bake Selected Maps** bakes them. **Bake from High Poly** is off by default; enable it for projection from the selected sources. Previous maps stay until a
+   **Bake Selected Maps** bakes them. Occlusion starts at 32 **Samples** and is cleaned of its grain afterwards, without blurring
+   corners or mixing UV islands, so dirt and rust masks do not come out speckled; raise it for the last few percent. **Bake from High Poly** is off by default; enable it for projection from the selected sources. Previous maps stay until a
    replacement lands, and **Stop After This Map** ends the queue honestly.
 5. Use **Add Layer** (Paint, Fill, Folder, Decal, Smart Material, Module), **Add Mask**, **Add Effect** and **More**
    above the layer list. Select layer content by clicking its name; the mask icon beside it selects its mask stack.
@@ -59,7 +60,9 @@ A mask on a **folder affects every child**, including the metal substrate in Pai
 chipped paint over metal, select **Paint coat** before applying a smart mask. The Inspector identifies
 the target and exposes generator, invert, levels, strength and **Normal / Multiply / Add** combination.
 New smart-mask effects use Normal; saved effects keep their previous combination.
-Edge Wear uses baked geometric crease coverage; noise only breaks up that coverage. After upgrading from an older bake, click **Rebake Edge Map** in Edge Wear properties. **Minimum Edge Angle** determines which convex target-mesh creases qualify; **Edge Width (px)** determines their texture width. Re-bake after changing either; generator intensity does not change edge classification. **Bake Mask Stack to Texture** converts the selected layer’s mask effects into one packed, editable grayscale UV texture. The material node graph only displays channel textures; it does not implement edge-wear or grunge effects. This is an editable
+**Worn Edges**, the generator a new edge mask starts with, wears an edge unevenly: torn flakes of many sizes, whole stretches left alone, and the same flakes on both sides of a UV seam. With **Ambient Occlusion** baked it stays out of inner corners and gaps. **Amount** is how much of the edges is worn. **Contrast** 6 to 8 breaks a coat off crisply, about 2 rubs it thin, as hands do. **Noise Scale** or **Feature Size** sets the flake size. Two masks with the same seed, size and contrast draw the same flakes: give the primer a slightly higher amount than the bare metal over it and it shows as a ring around each chip. For handling marks use the patterns **Fine Scratches** and **Drag Scratches**.
+
+Edge Wear is the even line along every edge, for trim and machined bevels. It uses baked geometric crease coverage; noise only breaks up that coverage. After upgrading from an older bake, click **Rebake Edge Map** in Edge Wear properties. **Minimum Edge Angle** determines which convex target-mesh creases qualify; **Edge Width (px)** determines their texture width. Re-bake after changing either; generator intensity does not change edge classification. **Bake Mask Stack to Texture** converts the selected layer’s mask effects into one packed, editable grayscale UV texture. The material node graph only displays channel textures; it does not implement edge-wear or grunge effects. This is an editable
 mask-effect workflow, not complete Substance Painter generator parity.
 
 The Inspector shows the selected item's own controls first — a smart material's master controls (every built-in material has 4–8 authored ones, see [master controls](master-controls.md)), a fill's channel content with native color/image and UV/triplanar transform controls, a paint layer's destination, a mask's settings — and publishing, module, cache and profiling controls after them. Layers has its own scrollable list; opacity is displayed as a percentage. The modeling toolbar starts hidden outside painting. The selected layer's blend and
@@ -90,8 +93,8 @@ to view mode so it cannot paint into the evaluated output. Export and save flush
 | Preset | Files / encoding |
 | --- | --- |
 | Blender | BaseColor, Roughness, Metallic, Normal, Height, AO, Emission, Opacity |
-| Unreal Engine 5 | BaseColor, DirectX Normal (green inverted), ORM: R=AO, G=Roughness, B=Metallic |
-| Unity Standard Metallic | BaseColor, OpenGL Normal, MetallicSmoothness: R=Metallic, G=B=0, A=1−Roughness; separate Occlusion |
+| Unreal Engine 5 | BaseColor, DirectX Normal (green inverted), ORM: R=AO, G=Roughness, B=Metallic; Emissive when a visible layer emits |
+| Unity Standard Metallic | BaseColor, OpenGL Normal, MetallicSmoothness: R=Metallic, G=B=0, A=1−Roughness; separate Occlusion; Emission when a visible layer emits |
 | Custom | One RGBA image; assign scalar channels, smoothness, zero or one independently |
 
 BaseColor and Emission are encoded as sRGB; other maps contain linear data. PNG/TIFF support 8 or 16 bits.

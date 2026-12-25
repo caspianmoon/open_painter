@@ -46,8 +46,10 @@ def _run_bake(**kwargs):
     # A scripted bake fires no bake handler: the engine's results reach the images' pixels
     # (Cycles reads those, not the GPU textures) for any material that samples a set.
     from ..evaluation.shader_preview import sync_pixels
+    from . import devices
     sync_pixels()
-    result = bpy.ops.object.bake(**kwargs)
+    with devices.small_arrays():
+        result = bpy.ops.object.bake(**kwargs)
     if 'FINISHED' not in result:
         raise RuntimeError('Cycles did not finish the bake')
 
@@ -69,6 +71,24 @@ DEFAULT_COLORS = {'NORMAL': (.5, .5, 1, 1), 'BEVEL_NORMAL': (.5, .5, 1, 1),
                   'AO': (1, 1, 1, 1), 'BEVEL_MASK': (0, 0, 0, 1),
                   'CURVATURE_THIN': (0, 0, 0, 1), 'CURVATURE': (0, 0, 0, 1),
                   'CURVATURE_WIDE': (0, 0, 0, 1), 'CURVATURE_XWIDE': (0, 0, 0, 1)}
+
+
+def extended(values, margin):
+    """The margin of a bake whose parts share one image: every empty texel within ``margin``
+    pixels of a baked one takes the nearest baked texel's value.
+
+    Cycles extends each part by itself and knows that part's texels only, so its margin lands
+    on the islands of the parts packed around it. Those parts bake without a margin into an
+    image that starts with no alpha, which leaves an alpha on exactly the texels Cycles baked.
+    The finished map is opaque, like a one-part bake.
+    """
+    from ..export import padding
+    baked = np.ascontiguousarray(values[..., 3] > 0)
+    limit = margin if margin <= padding.FILL_BAND else 'FILL'
+    donor, _ = padding.nearest_donors(baked, np.zeros(baked.shape, np.int32), limit)
+    values = padding.extend(values, donor, in_place=True)
+    values[..., 3] = 1
+    return values
 
 
 def bevel_graph(material, kind, radius, samples):
@@ -108,27 +128,33 @@ def bevel_graph(material, kind, radius, samples):
 def curvature_graph(material, radius):
     """Wire the transient bake material for one Curvature edge reach.
 
-    The reference edge-wear procedure: Texture Coordinate (Normal) into the
-    Bevel node, the bevel Normal crossed with the same Normal vector, its
-    length through a Float Map Range (SMOOTHERSTEP 0..1 to 0..1) into a
-    Diffuse BSDF at Roughness 1, out as the map. Baked as DIFFUSE with the
-    COLOR pass only (direct/indirect off); the pass reads only this material,
-    never the scene's.
+    The reference edge-wear procedure: the surface Normal into the Bevel
+    node, the bevel Normal crossed with the same Normal vector, its length
+    through a Float Map Range (SMOOTHERSTEP 0..1 to 0..1) into a Diffuse BSDF
+    at Roughness 1, out as the map. Baked as DIFFUSE with the COLOR pass only
+    (direct/indirect off); the pass reads only this material, never the scene's.
+
+    The Normal is the Geometry node's, in the world like the one the Bevel node
+    returns. Texture Coordinate gives it in the object's own axes: on a rotated
+    object the two then differ by the rotation too, and edges on some of its
+    sides vanish from the map. ``crests.harden`` marks what no comparison of
+    normals can see, the crest of a rounded edge and the rim of a thin part.
     """
+    from . import crests
     tree = material.node_tree
     nodes, links = tree.nodes, tree.links
     output = next((n for n in nodes if n.bl_idname == 'ShaderNodeOutputMaterial'), None)
     if output is None:
         output = nodes.new('ShaderNodeOutputMaterial')
-    coord = nodes.new('ShaderNodeTexCoord')
+    surface = nodes.new('ShaderNodeNewGeometry')
     bevel = nodes.new('ShaderNodeBevel')
     bevel.samples = CURVATURE_SAMPLES
     bevel.inputs['Radius'].default_value = radius
-    links.new(coord.outputs['Normal'], bevel.inputs['Normal'])
+    links.new(surface.outputs['Normal'], bevel.inputs['Normal'])
     cross = nodes.new('ShaderNodeVectorMath')
     cross.operation = 'CROSS_PRODUCT'
     links.new(bevel.outputs['Normal'], cross.inputs[0])
-    links.new(coord.outputs['Normal'], cross.inputs[1])
+    links.new(surface.outputs['Normal'], cross.inputs[1])
     length = nodes.new('ShaderNodeVectorMath')
     length.operation = 'LENGTH'
     links.new(cross.outputs['Vector'], length.inputs[0])
@@ -147,9 +173,15 @@ def curvature_graph(material, radius):
     remap.inputs['To Min'].default_value = 0.0
     remap.inputs['To Max'].default_value = 1.0
     links.new(length.outputs['Value'], remap.inputs['Value'])
+    crest = nodes.new('ShaderNodeAttribute')
+    crest.attribute_name = crests.ATTRIBUTE
+    edge = nodes.new('ShaderNodeMath')
+    edge.operation = 'MAXIMUM'
+    links.new(remap.outputs['Result'], edge.inputs[0])
+    links.new(crest.outputs['Fac'], edge.inputs[1])
     shader = nodes.new('ShaderNodeBsdfDiffuse')
     shader.inputs['Roughness'].default_value = 1.0
-    links.new(remap.outputs['Result'], shader.inputs['Color'])
+    links.new(edge.outputs['Value'], shader.inputs['Color'])
     links.new(shader.outputs['BSDF'], output.inputs['Surface'])
 
 
@@ -177,15 +209,15 @@ def bake_faces(context, ts, kind, regions, polygons=None, flush=False):
     return _bake(context, ts, kind, regions=regions, polygons=polygons, flush=flush)
 
 
-def bake_curvature_reach(context, ts, kind, radius, flush=False):
+def bake_curvature_reach(context, ts, kind, radius, flush=False, shapes=None):
     """Bake one Curvature edge reach with an explicit Bevel radius (see ``curvature_graph``)."""
-    return _bake(context, ts, kind, flush=flush, radius=radius)
+    return _bake(context, ts, kind, flush=flush, radius=radius, shapes=shapes)
 
 
-def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=None):
+def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=None, shapes=None):
     from .pairing import groups
     from .staging import prepared
-    from . import corrections
+    from . import corrections, crests, occlusion
     if kind not in {'NORMAL', 'AO', *BEVEL_KINDS, *CURVATURE_REACHES}:
         raise ValueError('Cycles mesh maps support Normal, AO, Bevel Normal, Bevel Mask and the Curvature edge set')
     settings = ts.bake
@@ -218,13 +250,24 @@ def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=No
     # A set baked from its lows still sees the other parts' contact under SET scope, so the
     # exclusion pass is not tied to projection the way the cage and source passes are.
     exclude = corrections.raster(ts, 'AO_EXCLUDE') if kind == 'AO' and settings.ao_scope == 'SET' else None
-    image = scratch = alternative = None
+    image = scratch = alternative = grain = None
     canonical = f"{ts.name}_Baked{kind.title().replace('_', '')}"
+    # Margin scales with the working size so the authored-size result
+    # keeps the same padding after downsampling (Ucupaint does the same).
+    # Several parts on one image: none extends itself, the image is extended once (``extended``).
+    shared = len(parts) > 1
+    margin = 0 if shared else settings.margin * factor
+    neutral = (*DEFAULT_COLORS[kind][:3], 0) if shared else DEFAULT_COLORS[kind]
     try:
-        image = create(canonical, working, DEFAULT_COLORS[kind])
+        image = create(canonical, working, neutral)
         image['op_bake_result'] = ts.id
         scratch = create('OP Bake Unassigned Slots', 32)
         with prepared(context, ts, parts, image, scratch, flush=flush) as stage:
+            if len(stage.turns()) > 1 and not shared:
+                # The faces in sight bake over the ones that share their texels, so neither
+                # round may extend itself: as for several parts, the image is extended once.
+                shared, margin, neutral = True, 0, (*neutral[:3], 0)
+                image.generated_color = neutral
             bake_settings = stage.scene.render.bake
             bake_settings.target = 'IMAGE_TEXTURES'
             bake_settings.use_selected_to_active = projecting
@@ -233,9 +276,7 @@ def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=No
             bake_settings.normal_r = 'POS_X'
             bake_settings.normal_g = 'POS_Y'
             bake_settings.normal_b = 'POS_Z'
-            # Margin scales with the working size so the authored-size result
-            # keeps the same padding after downsampling (Ucupaint does the same).
-            bake_settings.margin = settings.margin * factor
+            bake_settings.margin = margin
             bake_settings.use_clear = False  # Fresh neutral image shared by parts.
             bake_settings.use_cage = projecting and settings.cage_mode != 'NONE'
             if bevel:
@@ -244,6 +285,7 @@ def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=No
             elif edge:
                 if radius is None:
                     raise ValueError('A Curvature reach needs an explicit Bevel radius')
+                crests.harden([stage.copies[part.low] for part in parts], radius, shapes)
                 for material in stage.materials:
                     curvature_graph(material, radius)
             extrusion = settings.cage_extrusion if settings.separate_cage_distance else settings.ray_distance
@@ -259,62 +301,88 @@ def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=No
                                                       stage.copies[part.cage] if part.cage else None)
                     if cage is not None:
                         stage.add_cage(part, cage)
+            units = {}
+            if projecting and settings.cage_mode == 'AUTO':
+                # Blender pushes its own cage out in the target's object units. A scaled part
+                # is given the length that comes to the settings' world distance, and an
+                # unevenly scaled one, where no single length does, a cage built in the world.
+                for part in parts:
+                    if part.low in stage.cages:
+                        continue
+                    unit = corrections.unit_scale(stage.copies[part.low].matrix_world)
+                    if unit is None:
+                        stage.add_cage(part, corrections.world_cage(stage.copies[part.low], extrusion))
+                    else:
+                        units[part.low] = unit
+
+            rays = int(settings.bevel_samples) if bevel else CURVATURE_SAMPLES if edge else 0
+
+            def bake_part(part, target_image, sources_of, ao_scope):
+                stage.aim(part, working, rays)
+                cage = stage.cages.get(part.low)
+                bake_settings.max_ray_distance = settings.ray_distance
+                if cage is not None:
+                    bake_settings.use_cage = True
+                    bake_settings.cage_object = cage
+                    bake_settings.cage_extrusion = 0
+                    if settings.ray_distance > 0:
+                        # Cycles measures the limit from the cage point: a painted lift
+                        # would otherwise stop the rays that far above the surface.
+                        bake_settings.max_ray_distance = settings.ray_distance + cage.get(corrections.LIFT, 0.0)
+                else:
+                    bake_settings.use_cage = projecting and settings.cage_mode != 'NONE'
+                    bake_settings.cage_object = stage.copies[part.cage] if part.cage else None
+                    bake_settings.cage_extrusion = (
+                        extrusion / units.get(part.low, 1.0) if settings.cage_mode == 'AUTO' else 0
+                    )
+                sources = part.sources if sources_of is None else sources_of(part)
+                # Generated helpers (Bake Back) decorate a low that has no high-poly of its
+                # own: Cycles never hits the active object, so the texels the helpers miss
+                # would keep the neutral default and the low's own occlusion would be lost.
+                # The low bakes its own surface directly first; the helpers then project on
+                # top of that result (use_clear is off, so a miss keeps the direct bake).
+                layered = projecting and stage.self_baked(part, sources)
+                steps = ((False, ()), (True, sources)) if layered else ((projecting, sources),)
+                for project, step_sources in steps:
+                    bake_settings.use_selected_to_active = project
+                    # The helper pass extends nothing: its margin would halo every helper
+                    # footprint over the direct bake inside the islands, and the direct
+                    # pass already padded the island borders.
+                    bake_settings.margin = 0 if layered and project else margin
+                    with stage.target(part, kind, sources=step_sources, ao_scope=ao_scope, project=project) as target:
+                        for material in target.data.materials:
+                            node = material.node_tree.nodes.active if material and material.use_nodes else None
+                            if node is not None and node.image is image:
+                                node.image = target_image
+                        uv = next((uv for uv in target.data.uv_layers if uv.active_render), target.data.uv_layers.active)
+                        logger.info('Baking %s for %s from %d source(s)', kind, part.low.name, len(step_sources))
+                        if kind == 'BEVEL_NORMAL':
+                            bake_type = 'NORMAL'
+                        elif kind == 'BEVEL_MASK':
+                            bake_type = 'EMIT'
+                        elif edge:
+                            bake_type = 'DIFFUSE'
+                        else:
+                            bake_type = kind
+                        if edge:
+                            # The reference procedure: Diffuse COLOR pass only, no direct/indirect light.
+                            bake_settings.use_pass_direct = False
+                            bake_settings.use_pass_indirect = False
+                            bake_settings.use_pass_color = True
+                            _run_bake(type=bake_type, pass_filter={'COLOR'}, uv_layer=uv.name)
+                        else:
+                            _run_bake(type=bake_type, uv_layer=uv.name)
+                        for material in target.data.materials:
+                            node = material.node_tree.nodes.active if material and material.use_nodes else None
+                            if node is not None and node.image is target_image:
+                                node.image = image
 
             def run_pass(target_image, sources_of=None, ao_scope=None):
-                for part in parts:
-                    cage = stage.cages.get(part.low)
-                    bake_settings.max_ray_distance = settings.ray_distance
-                    if cage is not None:
-                        bake_settings.use_cage = True
-                        bake_settings.cage_object = cage
-                        bake_settings.cage_extrusion = 0
-                        if settings.ray_distance > 0:
-                            # Cycles measures the limit from the cage point: a painted lift
-                            # would otherwise stop the rays that far above the surface.
-                            bake_settings.max_ray_distance = settings.ray_distance + cage.get(corrections.LIFT, 0.0)
-                    else:
-                        bake_settings.cage_object = stage.copies[part.cage] if part.cage else None
-                    sources = part.sources if sources_of is None else sources_of(part)
-                    # Generated helpers (Bake Back) decorate a low that has no high-poly of its
-                    # own: Cycles never hits the active object, so the texels the helpers miss
-                    # would keep the neutral default and the low's own occlusion would be lost.
-                    # The low bakes its own surface directly first; the helpers then project on
-                    # top of that result (use_clear is off, so a miss keeps the direct bake).
-                    layered = projecting and stage.self_baked(part, sources)
-                    steps = ((False, ()), (True, sources)) if layered else ((projecting, sources),)
-                    for project, step_sources in steps:
-                        bake_settings.use_selected_to_active = project
-                        # The helper pass extends nothing: its margin would halo every helper
-                        # footprint over the direct bake inside the islands, and the direct
-                        # pass already padded the island borders.
-                        bake_settings.margin = 0 if layered and project else settings.margin * factor
-                        with stage.target(part, kind, sources=step_sources, ao_scope=ao_scope, project=project) as target:
-                            for material in target.data.materials:
-                                node = material.node_tree.nodes.active if material and material.use_nodes else None
-                                if node is not None and node.image is image:
-                                    node.image = target_image
-                            uv = next((uv for uv in target.data.uv_layers if uv.active_render), target.data.uv_layers.active)
-                            logger.info('Baking %s for %s from %d source(s)', kind, part.low.name, len(step_sources))
-                            if kind == 'BEVEL_NORMAL':
-                                bake_type = 'NORMAL'
-                            elif kind == 'BEVEL_MASK':
-                                bake_type = 'EMIT'
-                            elif edge:
-                                bake_type = 'DIFFUSE'
-                            else:
-                                bake_type = kind
-                            if edge:
-                                # The reference procedure: Diffuse COLOR pass only, no direct/indirect light.
-                                bake_settings.use_pass_direct = False
-                                bake_settings.use_pass_indirect = False
-                                bake_settings.use_pass_color = True
-                                _run_bake(type=bake_type, pass_filter={'COLOR'}, uv_layer=uv.name)
-                            else:
-                                _run_bake(type=bake_type, uv_layer=uv.name)
-                            for material in target.data.materials:
-                                node = material.node_tree.nodes.active if material and material.use_nodes else None
-                                if node is not None and node.image is target_image:
-                                    node.image = image
+                for beneath in stage.turns():
+                    for part in parts:
+                        with stage.turn(part, beneath) as has_faces:
+                            if has_faces:
+                                bake_part(part, target_image, sources_of, ao_scope)
 
             run_pass(image)
             passes = []
@@ -323,21 +391,31 @@ def _bake(context, ts, kind, regions=None, polygons=None, flush=False, radius=No
             if exclude is not None:
                 passes.append((exclude, None, 'PAIR'))
             for weight, sources_of, ao_scope in passes:
-                alternative = create(f'{ts.name} Bake Alternative', working, DEFAULT_COLORS[kind])
+                alternative = create(f'{ts.name} Bake Alternative', working, neutral)
                 run_pass(alternative, sources_of, ao_scope)
                 blended = corrections.composite(pixels(image), pixels(alternative), corrections.resample(weight, working))
                 image.pixels.foreach_set(blended.ravel())
                 image.update()
                 bpy.data.images.remove(alternative)
                 alternative = None
+            if kind == 'AO':
+                grain = occlusion.island_raster(stage, parts, working)
         # Cycles writes pixels without touching the managed revision the caches
         # key on; record the write before publishing the staged image.
         image['open_painter_pixel_revision'] = image.get('open_painter_pixel_revision', 0) + 1
+        if grain is not None and (grain >= 0).any():
+            values = occlusion.finish(pixels(image), grain, int(settings.samples), settings.margin * factor)
+        else:
+            values = extended(pixels(image), settings.margin * factor) if shared else None
         if working != resolution:
-            reduced = downsample(pixels(image), factor, 'NORMAL' if kind in {'NORMAL', 'BEVEL_NORMAL'} else kind)
+            reduced = downsample(pixels(image) if values is None else values, factor,
+                                 'NORMAL' if kind in {'NORMAL', 'BEVEL_NORMAL'} else kind)
             image.scale(resolution, resolution)  # keep the datablock identity; pixels are replaced below
             write(image, reduced, pack=False)
             image['open_painter_supersample'] = factor
+        elif values is not None:
+            image.pixels.foreach_set(values.ravel())
+            image.update()
         if bevel:
             image['open_painter_mesh_map'] = kind
             image['bevel_radius'] = float(settings.bevel_radius)

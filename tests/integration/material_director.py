@@ -394,6 +394,20 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(result["changes"], ["Removed layer: Rust"])
         self.assertEqual([l.name for l in self.ts.layers], ["Artist bottom", "Base"])
 
+    def test_undo_of_a_folder_the_artist_has_painted_in_since(self):
+        """A folder around painting is closed to the Director, and open to the artist's own click."""
+        made = self.apply(batch(dict(op="add_layer", id="new:folder", name="Case", kind="FOLDER")))
+        folder = made["aliases"]["new:folder"]
+        fade = batch(dict(op="set_layer", layer_id=folder, values=dict(opacity=.6)))
+        self.apply(fade)
+        stack.add(self.ts, "PAINT", "Marks", parent_id=folder)
+        with self.assertRaisesRegex(schema.AuthoringError, "Marks, which the artist painted or locked, lies in Case"):
+            self.apply(batch(dict(op="set_layer", layer_id=folder, values=dict(opacity=.1))))
+        self.assertAlmostEqual(self.layer(folder).opacity, .6)
+        transactions.undo(self.ts)
+        self.assertAlmostEqual(self.layer(folder).opacity, 1)
+        self.assertEqual([l.name for l in self.ts.layers], ["Case", "Marks"])
+
     def test_plan_cancel_and_explain_do_not_mutate(self):
         identifier = self.steel()
         before = document.canonical(document.snapshot(self.ts))

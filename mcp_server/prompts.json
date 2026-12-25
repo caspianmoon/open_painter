@@ -1,0 +1,27 @@
+[
+  {
+    "name": "texture",
+    "title": "Texture this model",
+    "text": "Texture the model in my Blender scene with the Open Painter tools. Read describe_fields topic workflow first and follow it. The model is: [what it is, what it is made of, how old it is and where it has been]. Use the library's smart materials, keep every part physically plausible, and show me renders from two sides and one close-up before you call it done. Tell me plainly what is still weak."
+  },
+  {
+    "name": "reference",
+    "title": "Match a reference",
+    "text": "Texture the model in my Blender scene with the Open Painter tools so it matches the reference I attach. Read describe_fields topic workflow first. Name each material you see in the reference, pick the nearest library smart material for it, then compare your render with the reference part by part and correct what differs."
+  },
+  {
+    "name": "age",
+    "title": "Age and weather it",
+    "text": "My model in Blender already has materials in Open Painter. Make it look used: [how many years, indoors or outdoors, handled or neglected]. Read describe_fields topic workflow, then add wear on edges, dirt in recesses, dust on top faces and stains below seams, each on its own layer so I can turn it down. Show me before and after renders."
+  },
+  {
+    "name": "review",
+    "title": "Review like an art director",
+    "text": "Review the Open Painter material on my Blender model as a AAA art director would. Render it from two sides and close up, show the roughness and base color maps, and run measure_material. List what breaks physically based rules or looks flat, fix what you can on your own layers, and tell me what you would still change."
+  },
+  {
+    "name": "export",
+    "title": "Export for a game engine",
+    "text": "Export the Open Painter texture set on my Blender model for [Unreal, Unity or Godot] at [2048 or 4096]. First tell me its texel density at that size, which get_material reports, and run the bake check, run_action bake_doctor, if I allowed scene setup. Then export, read the export's note, and give me the folder and the list of maps."
+  }
+]

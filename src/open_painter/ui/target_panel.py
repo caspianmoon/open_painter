@@ -62,7 +62,7 @@ class OP_OT_export_target(SafeOperator, bpy.types.Operator):
                     for destination, source in zip(result.destinations, result.staged):
                         transaction.add(destination, source)
                     if target.key != "CUSTOM":
-                        labels = [label for label, _ in _definitions(settings)]
+                        labels = [label for label, _ in _definitions(settings, ts)]
                         staged = Path(staging) / f"{index:03d}_manifest.json"
                         staged.write_text(json.dumps(manifest(target, ts, list(zip(labels, result.destinations))), indent=2))
                         transaction.add(directory / f"{safe_name(ts.name)}_manifest.json", staged)
@@ -83,12 +83,9 @@ class OP_OT_export_target(SafeOperator, bpy.types.Operator):
         self.report({"INFO"}, context.scene.open_painter.status)
 
 
-def _definitions(settings):
-    from ..export.exporter import blender, custom, unity, unreal, godot, gltf, unity_urp, unity_hdrp
-    if settings.preset == "CUSTOM":
-        return custom.outputs(settings)
-    return {"BLENDER": blender, "UNREAL": unreal, "UNITY": unity, "GODOT": godot, "GLTF": gltf,
-            "UNITY_URP": unity_urp, "UNITY_HDRP": unity_hdrp}[settings.preset].outputs()
+def _definitions(settings, ts):
+    from ..export.exporter import definitions
+    return definitions(settings.preset, settings, ts)
 
 
 def _export_mesh(context, target, directory, objects):

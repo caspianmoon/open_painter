@@ -22,12 +22,12 @@ def capture(ts):
 
 
 def require(ts):
-    from .schema import AuthoringError
+    from .schema import SizeUnknown
     info = capture(ts)
     if info["status"] != "KNOWN":
-        raise AuthoringError("Physical size is unknown. An artist must declare meters per current world unit "
-                             "with measurement/source provenance before requesting millimeter controls. "
-                             "Use explicitly relative detail otherwise.")
+        raise SizeUnknown("Physical size is unknown. An artist must declare meters per current world unit "
+                          "with measurement/source provenance before requesting millimeter controls. "
+                          "Use explicitly relative detail otherwise.")
     return info["meters_per_world_unit"]
 
 
@@ -90,15 +90,17 @@ def mask_values(ts, current, values):
     return result
 
 
-def resolution_diagnostic(ts, period_m):
+def resolution_diagnostic(ts, period_m, kind=""):
     """A sampling diagnostic, not proof of material quality or local UV density."""
     from ..evaluation.physical import density
+    from ..texture_engine.procedurals import texels_per_cell
     scale = capture(ts)
     tile = density(ts)
     if scale["status"] != "KNOWN" or tile is None:
         return dict(status="UNKNOWN", reason="Physical scale or valid UV area unavailable")
     texel_m = tile * scale["meters_per_world_unit"] / int(ts.resolution)
     samples = float(period_m) / max(texel_m, 1e-15)
-    return dict(status="UNDER_RESOLVED" if samples < 4 else "ESTIMATED_RESOLVABLE",
+    needed = max(4, texels_per_cell(kind))
+    return dict(status="UNDER_RESOLVED" if samples < needed else "ESTIMATED_RESOLVABLE",
                 mean_samples_per_period=samples, mean_texel_size_m=texel_m,
                 note="Area-average estimate; stretched UVs can require more resolution. No automatic upscaling.")

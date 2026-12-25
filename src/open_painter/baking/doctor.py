@@ -27,6 +27,7 @@ CHECKS = (
     ('coverage', 'Cage-ray coverage'),
 )
 LABELS = dict(CHECKS)
+SKIPPED = 'check skipped'   # how the finding of a check that broke begins
 _last = {}   # (scene pointer, set id) -> Report; runtime only
 
 
@@ -132,11 +133,15 @@ def _base_topology(ts):
     return {obj.name: len(obj.evaluated_get(depsgraph).data.polygons) == len(obj.data.polygons) for obj in lows}
 
 
+# Said of a finding whose faces the panel cannot select for the artist.
+UNSELECTABLE = ' (modifiers change the topology, so they are not selectable)'
+
+
 def _from_issue(check, issue, base_ok=None):
     faces, message = tuple(issue.faces), issue.message
     if faces and base_ok is not None and not base_ok.get(issue.object_name, True):
         faces = ()
-        message += ' (modifiers change the topology, so they are not selectable)'
+        message += UNSELECTABLE
     return Finding(check, issue.severity, message, issue.object_name, faces=faces)
 
 
@@ -616,7 +621,7 @@ def examine(ts, tier='PRE_BAKE'):
         try:
             findings.extend(check(ts, tier) if check in {check_uvs, check_normals, check_doubles, check_cage} else check(ts))
         except Exception as exc:   # one broken check must not hide the others
-            findings.append(Finding(key, 'INFO', f'check skipped: {exc}'))
+            findings.append(Finding(key, 'INFO', f'{SKIPPED}: {exc}'))
         ran.append(key)
         if key == 'uvs' and any(f.severity == 'ERROR' and f.check == 'uvs' for f in findings):
             # Missing meshes or UV maps make the geometry checks meaningless.

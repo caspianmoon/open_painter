@@ -356,7 +356,7 @@ def sharing_lines(context, settings):
 class OP_PT_material_director(PainterPanel, bpy.types.Panel):
     bl_label = "Material Assistant"
     bl_category = "Assistant"
-    bl_order = 0
+    bl_order = 1  # after Connect an AI Assistant, before the Material Workshop
 
     def draw(self, context):
         layout = self.layout

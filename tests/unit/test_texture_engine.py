@@ -15,6 +15,32 @@ class ProceduralTests(unittest.TestCase):
         v, u = np.indices((57, 73), dtype=np.float32)
         self.u, self.v = u / 73 - 0.35, v / 57 - 0.23
 
+    def test_a_cell_gets_the_texels_its_marks_need(self):
+        """MARK_TEXELS is measured: the typical mark of a pattern is about a texel wide there."""
+        cells, side = 4, 512
+        steps = (np.arange(side, dtype=np.float32) + 0.5) / side
+        u, v = np.meshgrid(steps, steps)
+        for kind, texels in procedurals.MARK_TEXELS.items():
+            if kind in procedurals.FILTERED:  # drawn for the texel instead: test_wear
+                continue
+            with self.subTest(kind=kind):
+                drawn = procedurals.evaluate(kind, u, v, seed=1, scale=cells)
+                low, high = np.percentile(drawn, (0.5, 99.5))
+                if high - low < 0.05:  # sparse marks: less than the percentiles catch
+                    low, high = drawn.min(), drawn.max()
+                marks = drawn > (low + high) / 2
+                if marks.mean() > 0.5:  # creases are darker than what they divide
+                    marks = ~marks
+                widths = []
+                for rows in (marks, marks.T):
+                    edges = np.diff(np.pad(rows.astype(np.int8), ((0, 0), (1, 1))), axis=1).ravel()
+                    widths.append(np.median(np.flatnonzero(edges == -1) - np.flatnonzero(edges == 1)))
+                width = min(widths) * cells / side * texels
+                self.assertTrue(0.5 < width < 1.1, f"{width:.2f} texels wide")
+        self.assertEqual(procedurals.texels_per_cell("SCRATCHES"), 12)
+        self.assertEqual(procedurals.texels_per_cell("FBM"), 2)
+        self.assertLessEqual(set(procedurals.MARK_TEXELS), set(procedurals.CATALOG))
+
     def test_catalog_is_deterministic_bounded_and_partition_invariant(self):
         self.assertEqual(len(procedurals.NOISES), 48)
         for name in procedurals.CATALOG:

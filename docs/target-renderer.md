@@ -8,7 +8,7 @@ the **Engine Preview**, and turns export into one click: **Export → Unreal 5**
 | Target | Tangent normal | Gloss | Packing (export preset) | Naming | Mesh | AO |
 | --- | --- | --- | --- | --- | --- | --- |
 | Blender | OpenGL (+Y) | roughness | separate maps | `{set}_{map}` | — | multiplied into base colour (viewport) |
-| Unreal Engine 5 | DirectX (−Y) | roughness | BaseColor, Normal, ORM (R=AO G=Rough B=Metal) | `T_{set}_{BC|N|ORM}` | FBX, cm, Z up, −Y forward | indirect only |
+| Unreal Engine 5 | DirectX (−Y) | roughness | BaseColor, Normal, ORM (R=AO G=Rough B=Metal), Emissive when the set emits | `T_{set}_{BC|N|ORM|E}` | FBX, cm, Z up, −Y forward | indirect only |
 | Unity HDRP | OpenGL | smoothness | BaseColorMap, NormalMap, MaskMap (R=Metal G=AO B=Detail A=Smooth), EmissiveColorMap | `{set}_{map}` | FBX | indirect only |
 | Unity URP | OpenGL | smoothness (Metallic alpha) | BaseMap, Normal, MetallicGlossMap, OcclusionMap, EmissionMap | `{set}_{map}` | FBX | indirect only |
 | Godot 4 | OpenGL | roughness | albedo, normal, orm, emission | `{set}_{map}` | glTF (.glb) | indirect only |

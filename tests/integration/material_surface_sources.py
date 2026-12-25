@@ -139,6 +139,7 @@ print('METRIC_IMAGE_MASK_EXTENT_REFUSAL_PASS', flush=True)
 # Two perpendicular member faces with equal radial/along coordinates. Rotate
 # their object90degrees and supply the corresponding explicit WORLD frame;
 # native wood and an assigned image must both retain grain along that axis.
+# The heart of the log is put on the object's axis, equally far from both faces.
 import base64
 import math
 import struct
@@ -163,7 +164,7 @@ sets.assign(scene,wood,member)
 physical_space.declare(wood,1,'16mm long diagnostic member faces in metre coordinates')
 created=transactions.apply(wood,dict(version=1,summary='Explicit wood axis',commands=[dict(
     op='create_surface',id='new:wood',name='Wood',family='WOOD',values=dict(
-        frame='WORLD',axis_u=[0,1,0],axis_v=[-1,0,0],period_m=.002))]),
+        frame='WORLD',origin=[0,0,0],axis_u=[0,1,0],axis_v=[-1,0,0],period_m=.002))]),
     operation_id='directional-wood',expected_digest=document.digest(wood))
 wood_fill=next(l for l in wood.layers if l.id==created['aliases']['new:wood:finish'])
 wood_color=next(p for p in wood_fill.channels if p.channel=='BASE_COLOR')

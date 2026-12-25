@@ -10,8 +10,11 @@ from ..evaluation.blend_modes import sample_uv
 
 
 @measured('geometry')
-def geometry(ts, n, coverage=False):
-    """Rasterize assigned faces to world position and world normal maps."""
+def geometry(ts, n, coverage=False, span=None):
+    """Rasterize assigned faces to world position and world normal maps.
+
+    ``span`` (n, n), if given, takes their ``spans``: evaluating the meshes again would cost more.
+    """
     positions = np.zeros((n, n, 3), dtype=np.float32)
     normals = np.zeros_like(positions)
     normals[..., 2] = 1
@@ -26,6 +29,8 @@ def geometry(ts, n, coverage=False):
     lib = cpu_library()
     with targets(ts) as objects:
         for target in objects:
+            if span is not None:
+                _draw_spans(target, span)
             # All triangles of a target at once; later targets overwrite earlier ones.
             if lib is not None and hasattr(lib, 'op_uv_raster_interpolate'):
                 # One native pass, with no per-texel arrays: the maps the code below writes.
@@ -42,6 +47,44 @@ def geometry(ts, n, coverage=False):
             if coverage:
                 valid[rows, cols] = True
     return (positions, normals, valid) if coverage else (positions, normals)
+
+
+def rastered(ts, n, resources=None):
+    """``geometry`` of the set, kept in a job's or the shared ``resources`` between strips.
+
+    The shared cache drops the entry when the resolution, a transform or the mesh changes.
+    """
+    if resources is None:
+        return geometry(ts, n)
+    if "geometry" not in resources:
+        resources["geometry"] = geometry(ts, n)
+    return resources["geometry"]
+
+
+def _draw_spans(target, out):
+    from ..geometry.uv_rasterizer import draw
+    from ..geometry.uv_stretch import lengths
+    uv = target["uv"][target["tri_loops"]]
+    draw(uv, lengths(target["positions"][target["tri_vertices"]], uv).astype(np.float32), out)
+
+
+def spans(ts, n, resources=None):
+    """How far one UV tile reaches over the surface at each texel, along the texel's longer side:
+    (n, n) scene units, 0 where no face is. A texel is as long as its share of that.
+
+    Parts are laid out at different sizes and round ones are stretched. Marks drawn for the
+    model's average texel (``physical.density``) fall apart into dashes where texels are longer.
+    """
+    if resources is not None and "spans" in resources:
+        return resources["spans"]
+    result = np.zeros((n, n), np.float32)
+    from ..geometry.snapshots import targets
+    with targets(ts) if ts.assignments else nullcontext(()) as objects:
+        for target in objects:
+            _draw_spans(target, result)
+    if resources is not None:
+        resources["spans"] = result
+    return result
 
 
 def tangents(ts, n, geometry_cache=None):

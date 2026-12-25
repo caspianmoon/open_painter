@@ -93,5 +93,48 @@ with TemporaryDirectory(prefix='op-target-') as directory:
         f'plain export inherited all_sets from the previous run: {files}'
     assert 'T_Deck_BC.png' in files and 'Deck_manifest.json' in files, files
     print('EXPORT_TARGET plain button after selected-objects export: PASS', flush=True)
+    # A set that emits brings its lights along: the Unreal and Unity presets list no emission
+    # map and write one for such a set, named and colour-managed the engine's way.
+    project.active_texture_set = [item.name for item in project.texture_sets].index('Hull')
+    glow = stack.add(ts, 'FILL')
+    for prop in glow.channels:
+        prop.enabled = prop.channel == 'EMISSION'
+    stack.channel_for(glow, 'EMISSION').color = (0., .5, 1., 1.)
+    project.export_directory = str(root / 'lit')
+    bpy.ops.open_painter.export_target(True)
+    files = sorted(p.name for p in (root / 'lit').iterdir())
+    assert files == ['Hull_manifest.json', 'Scene.fbx', 'T_Hull_BC.png', 'T_Hull_E.png', 'T_Hull_N.png',
+                     'T_Hull_ORM.png'], files
+    info = json.loads((root / 'lit' / 'Hull_manifest.json').read_text())
+    assert info['files'][3] == {'path': 'T_Hull_E.png', 'map': 'Emissive', 'color_space': 'sRGB',
+                                'compression': 'BC1'}, info['files']
+    light = load(root / 'lit' / 'T_Hull_E.png')
+    np.testing.assert_allclose(light[:3], (0, .7354, 1), atol=2 / 255)   # the layer's colour, as sRGB
+    # The Export view lists the map before anything is written.
+    from open_painter.export import plan as plans
+    listed = plans.resolve(bpy.context, contents='TARGET', scope='ACTIVE').sets[0].outputs
+    assert [(item.label, item.path.name, item.color_space) for item in listed][3:] == [
+        ('Emissive', 'T_Hull_E.png', 'sRGB')], listed
+    # A folder passes every channel on and emits nothing by itself, and a hidden layer shows
+    # nothing: no emission map is written. Nor for a layer inside a hidden folder.
+    folder = stack.add(ts, 'FOLDER')
+    stack.parent(ts, glow, folder.id)
+    for name, hidden in (('unlit', glow), ('dark', folder)):
+        hidden.visible = False
+        project.export_directory = str(root / name)
+        bpy.ops.open_painter.export_target(True)
+        files = sorted(p.name for p in (root / name).iterdir())
+        assert files == ['Hull_manifest.json', 'Scene.fbx', 'T_Hull_BC.png', 'T_Hull_N.png',
+                         'T_Hull_ORM.png'], (name, files)
+        hidden.visible = True
+    # Unity's standard preset, on the set itself.
+    project.export_mesh, project.target = False, 'CUSTOM'
+    ts.export.preset, ts.export.file_format, ts.export.bit_depth = 'UNITY', 'PNG', '8'
+    project.export_directory = str(root / 'unity')
+    bpy.ops.open_painter.export_target(True)
+    files = sorted(p.name for p in (root / 'unity').iterdir())
+    assert files == ['Hull_BaseColor.png', 'Hull_Emission.png', 'Hull_MetallicSmoothness.png', 'Hull_Normal.png',
+                     'Hull_Occlusion.png'], files
+    print('EXPORT_TARGET emission map for a set that emits: PASS', flush=True)
 print('EXPORT_TARGET_PASS', flush=True)
 open_painter.unregister()

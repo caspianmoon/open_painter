@@ -84,6 +84,7 @@ CHANNELS = (
 )
 RESOLUTIONS = ("512", "1024", "2048", "4096", "8192")
 TOPICS = (
+    "workflow",
     "layer",
     "channel",
     "mask",
@@ -134,6 +135,9 @@ OPERATION = dict(
     properties=dict(
         op=choice(
             "add_layer",
+            "add_asset",
+            "add_baked",
+            "add_model_maps",
             "add_decal",
             "add_mask",
             "add_effect",
@@ -165,6 +169,83 @@ OPERATIONS = {
         ),
         ("op", "id", "name"),
     ),
+    "add_baked": obj(
+        dict(
+            op=choice("add_baked"),
+            id=ID,
+            name=NAME,
+            maps=array(
+                choice("NORMAL", "AO"),
+                2,
+                1,
+                description="Left out: every one of the two that is baked",
+            ),
+            parent=ID,
+            below=ID,
+            above=ID,
+        ),
+        ("op", "id"),
+    ),
+    "add_model_maps": obj(
+        dict(
+            op=choice("add_model_maps"),
+            id=ID,
+            name=NAME,
+            maps=array(
+                choice("BASE_COLOR", "ROUGHNESS", "METALLIC", "NORMAL", "OPACITY", "EMISSION"),
+                6,
+                1,
+                description="Which of the maps the model's own material brought. Left out: NORMAL, "
+                "the relief that is not in the mesh. BASE_COLOR, ROUGHNESS, METALLIC and NORMAL "
+                "together keep the artist's own look, to go on from it",
+            ),
+            parent=ID,
+            below=ID,
+            above=ID,
+        ),
+        ("op", "id"),
+    ),
+    "add_asset": obj(
+        dict(
+            op=choice("add_asset"),
+            id=ID,
+            asset=text(
+                "Library ID from search_library, such as material:Worn Painted Metal",
+                minLength=1,
+                maxLength=160,
+            ),
+            name=NAME,
+            parent=ID,
+            below=ID,
+            above=ID,
+            seed=integer(0, 1000000, "Another seed gives another pattern of wear and grain"),
+            scale=number(
+                0.01,
+                100,
+                "How fine the grain and wear patterns are. Left out (1), they look as in the "
+                "library on a model of any size; 2 makes them twice as fine, 0.5 twice as coarse",
+            ),
+            turn=number(
+                -360,
+                360,
+                "Turn the grain and patterns counter-clockwise, in degrees: 90 makes wood grain "
+                "or brushing that ran across a part run along it. A pattern mapped through the "
+                "UVs turns alike on every island. Where the islands lie at different angles, "
+                "author_material create_surface keeps one grain direction (axis_v) over the "
+                "whole part",
+            ),
+            controls=fields(
+                "Master control name to value, as search_library lists them: a #rrggbb color, "
+                "an amount from 0 to 1, or a multiplier of the authored value"
+            ),
+            surface=dict(
+                BOOL,
+                description="Take the recipe's set-wide surface values too (anisotropy, coat, "
+                "height distance). Left out, only the first material on an empty stack does.",
+            ),
+        ),
+        ("op", "id", "asset"),
+    ),
     "add_decal": obj(
         dict(
             op=choice("add_decal"),
@@ -178,8 +259,9 @@ OPERATIONS = {
             pixels=integer(
                 32,
                 2048,
-                "Longest side of the artwork. Leave it out: the artwork then matches the model's "
-                "texels at 4096, which gives the cleanest edges",
+                "Longest side of the artwork. Leave it out: the artwork is then drawn for the "
+                "model's texels, and again when the set's resolution changes or an export is "
+                "larger, which gives the cleanest edges",
             ),
             roughness=number(0, 1),
             metallic=number(0, 1),
@@ -199,7 +281,10 @@ OPERATIONS = {
             layer=ID,
             name=NAME,
             group=ID,
-            values=fields("Mask fields. 'source' is required; text, mesh, influence nest."),
+            values=fields(
+                "Mask fields. 'source' is required and decides which others are read: see "
+                "describe_fields topic 'mask'. text, mesh and influence nest."
+            ),
         ),
         ("op", "id", "layer", "values"),
     ),
@@ -222,8 +307,12 @@ OPERATIONS = {
             mask=ID,
             effect=ID,
             values=fields("Fields of the layer, or of the channel, mask or effect named here"),
+            controls=fields(
+                "Master controls of a smart material folder, name to value; get_material with "
+                "that layer lists them with their current values"
+            ),
         ),
-        ("op", "layer", "values"),
+        ("op", "layer"),
     ),
     "move": obj(
         dict(
@@ -374,15 +463,31 @@ TOOLS = {
         ),
     ),
     "inspect_scene": tool(
-        "List the scene's meshes, sizes, UV maps and material slots, plus every texture set with "
-        "its assignments, baked maps and layer count.",
-        obj(),
+        "List the meshes the artist's scene shows, with size, place, UV maps and material slots, "
+        "its collections, and every texture set with its assignments, baked maps and layer "
+        "count. A game file often keeps the same asset several times in one place, each in a "
+        "collection: the mesh to texture, lower levels of detail, a high-poly model to bake "
+        "from and collision hulls, with all but the first hidden. Hidden meshes are counted "
+        "per collection and listed on request.",
+        obj(
+            dict(
+                collection=dict(
+                    NAME, description="List only this collection's meshes, hidden or not"
+                ),
+                hidden=dict(
+                    BOOL, default=False, description="Also list the meshes the scene hides"
+                ),
+                offset=integer(0, 1000000, default=0),
+                limit=integer(1, 400, default=200),
+            )
+        ),
         grant="ANY",
         read=True,
     ),
     "create_texture_set": tool(
-        "Create a texture set on UV-unwrapped meshes and make it the edited set. The meshes' "
-        "existing materials stay in the file.",
+        "Create a texture set on meshes and make it the edited set. A mesh needs a UV map: pass "
+        "unwrap true to give one to meshes that have none. The meshes' existing materials stay "
+        "in the file.",
         obj(
             dict(
                 name=NAME,
@@ -390,26 +495,85 @@ TOOLS = {
                 objects=array(
                     obj(dict(name=NAME, slot=integer(0, 255, default=0)), ("name",)), 64, 1
                 ),
+                unwrap=dict(
+                    BOOL,
+                    default=False,
+                    description="Give each listed mesh that has no UV map an automatic one: along "
+                    "its marked seams if it has any, otherwise by face angle. Existing UV maps "
+                    "never change. Tell the artist: automatic UVs are fine for a look, and hand-"
+                    "made ones pack better for a shipped asset.",
+                ),
+                show=dict(
+                    BOOL,
+                    default=False,
+                    description="Show a listed mesh that the artist's scene hides, with its "
+                    "collection. A hidden mesh cannot be textured: Blender keeps nothing about it "
+                    "current.",
+                ),
             ),
             ("name", "objects"),
         ),
         grant="SCENE",
     ),
     "configure_texture_set": tool(
-        "Choose the edited texture set, its resolution or its evaluator. LIVE draws the stack on "
-        "the GPU at once. CPU is slower but needs far less memory: use it for deep stacks and for "
-        "4096 and up. Work at 1024 and export at 4096.",
+        "Choose the edited texture set, its resolution or its evaluator, say how large the "
+        "model really is, or lay its meshes out together (pack, unwrap). LIVE draws the stack "
+        "on the GPU at once. CPU is slower but needs far less memory: use it for deep stacks "
+        "and for 4096 and up. Work at 1024 and export at 4096.",
         obj(
-            dict(texture_set=ID, resolution=choice(*RESOLUTIONS), evaluation=choice("LIVE", "CPU"))
+            dict(
+                texture_set=ID,
+                resolution=choice(*RESOLUTIONS),
+                evaluation=choice("LIVE", "CPU"),
+                metres_per_unit=number(
+                    1e-6,
+                    1e6,
+                    "What one scene unit measures on the real object, in metres. Declare it "
+                    "before author_material is given real sizes (period_m, height_m), an object "
+                    "or part frame, or grain axes. Needs size_source",
+                ),
+                size_source=text(
+                    "How you know the size, kept with the set: the artist said so, or a known "
+                    "real length compared with inspect_scene, such as 'the barrel is 125 mm and "
+                    "measures 0.125 units'",
+                    minLength=3,
+                    maxLength=300,
+                ),
+                pack=dict(
+                    BOOL,
+                    default=False,
+                    description="Lay the UV islands of the set's meshes out together at one "
+                    "texel density, in a new UV map on each mesh that Blender then renders with. "
+                    "For meshes that were each laid out on their own and overlap one another, "
+                    "as create_texture_set reports. Their own UV maps stay in the file. Do it "
+                    "before the first bake and the first layer: both follow the layout.",
+                ),
+                unwrap=dict(
+                    BOOL,
+                    default=False,
+                    description="Cut and flatten again the meshes whose UVs are stretched, as "
+                    "create_texture_set reports: along the seams the artist marked, or by face "
+                    "angle. The other meshes keep their islands, and all are laid out together "
+                    "as pack does, in the same new UV map. Before the first bake and layer.",
+                ),
+            )
         ),
         grant="SCENE",
     ),
     "list_parts": tool(
         "List the separate parts (connected shells) of the set's meshes with world center and "
-        "size, to decide what each one is made of.",
+        "size, to decide what each one is made of. Of a mesh textured through some of its "
+        "material slots, only the faces in those slots are parts. With islands, list the pieces "
+        "the UV layout is cut into instead: artists cut it where a panel, a board or a sole "
+        "ends, so an island often names what one part holds several of.",
         obj(
             dict(
                 object=NAME,
+                islands=dict(
+                    BOOL,
+                    default=False,
+                    description="List UV islands, each with the part it is cut from",
+                ),
                 min_size=number(0, 1e6, "Skip parts whose largest side is smaller"),
                 offset=integer(0, 1000000, default=0),
                 limit=integer(1, 2000, default=500),
@@ -431,9 +595,21 @@ TOOLS = {
                             rules=array(
                                 obj(
                                     dict(
-                                        object=text("Object name, or * for all", maxLength=120),
+                                        object=text(
+                                            "Object name. * stands for any run of characters "
+                                            "and ? for one: *Knob* names every object with "
+                                            "Knob in its name, and * names all",
+                                            maxLength=120,
+                                        ),
                                         parts=array(
                                             text("Part number or range, such as 12 or 4-9"), 4000
+                                        ),
+                                        islands=array(
+                                            text(
+                                                "UV island number or range, from list_parts "
+                                                "with islands"
+                                            ),
+                                            4000,
                                         ),
                                         bounds_min=VECTOR,
                                         bounds_max=VECTOR,
@@ -464,38 +640,69 @@ TOOLS = {
         "Bake mesh maps from the model for edge wear, dirt, dust, runoff and gradients. They are "
         "baked at the set's resolution: use the size you will export, or thin parts pick up their "
         "neighbours in the UV layout. The set can go back to a smaller working size afterwards. "
-        "Runs as a job: follow it with job_status.",
+        "CURVATURE marks edges, and every edge-wear and chip mask reads it: its edge width "
+        "(settings mean_curvature_distance, in scene units) follows the model's size unless you "
+        "set it, and the answer names it as edge_width. When the file holds a high-poly version "
+        "of the model, name its meshes in sources: NORMAL and AO then carry its bevels, screws "
+        "and engraving onto the game mesh. Runs as a job: follow it with job_status.",
         obj(
             dict(
                 maps=array(choice(*MAPS), len(MAPS), 1),
                 settings=fields("Bake fields; see describe_fields topic 'bake'"),
+                sources=array(
+                    obj(dict(name=NAME, target=NAME), ("name",)),
+                    256,
+                    description="High-poly meshes that NORMAL and AO are projected from, in "
+                    "place of the set's own surface. With several meshes in the set, give each "
+                    "source the target it covers (a mesh of the set); without targets every "
+                    "source is projected onto every mesh. A source may be hidden in the "
+                    "artist's scene. The choice stays for later bakes; an empty list bakes the "
+                    "set's own meshes again. The other maps always come from the set's meshes.",
+                ),
             ),
             ("maps",),
         ),
         grant="SCENE",
     ),
     "get_material": tool(
-        "Read the edited set's layer stack, or one layer with every changed field.",
+        "Read the edited set's layer stack and its texel density (texels per metre of surface "
+        "at its resolution), or one layer with every changed field.",
         obj(dict(layer=ID)),
         grant="ANY",
         read=True,
     ),
     "search_library": tool(
-        "Search smart materials, effects and modules, or inspect one by asset_id. Insert them with "
-        "author_material insert_asset.",
-        obj(dict(query=text(maxLength=200), asset_id=ID, limit=integer(1, 80, default=20))),
+        "Search the built-in library: 50 smart materials (complete layered materials with wear, "
+        "dirt and grain that follow the model), single effects and modules. Each result names "
+        "the mesh maps it needs and its master controls. Leave query empty to list a whole kind. "
+        "Add one with edit_stack add_asset. A query also finds the named patterns that masks "
+        "draw, such as grunge or scratches.",
+        obj(
+            dict(
+                query=text(maxLength=200),
+                kind=choice("material", "effect", "module"),
+                asset_id=ID,
+                limit=integer(1, 80, default=20),
+            )
+        ),
         grant="ANY",
         read=True,
     ),
     "describe_fields": tool(
-        "List the fields, types, ranges and choices for a topic. Read 'operations' before "
-        "edit_stack and 'commands' before author_material.",
+        "List the fields, types, ranges and choices for a topic. Read 'workflow' first: it is "
+        "the step-by-step way to a production-quality result and the checks to run before you "
+        "call a model finished. Read 'operations' before edit_stack and 'commands' before "
+        "author_material.",
         obj(dict(topic=choice(*TOPICS)), ("topic",)),
         read=True,
     ),
     "author_material": tool(
-        "Apply high-level authoring commands: physically scaled surfaces with paint loss, smart "
-        "materials, bands, scene-aware masks and anchors. One atomic change.",
+        "Apply high-level authoring commands: physically scaled surfaces with paint loss, bands, "
+        "scene-aware masks and anchors. One atomic change. create_surface is the way to wood, "
+        "cloth or brushed metal whose grain must run one way over a whole part, however its UV "
+        "islands lie: give axis_v along the grain. Sizes in metres, object or part frames and "
+        "grain axes need the model's real size first (configure_texture_set metres_per_unit and "
+        "size_source). Library materials are added with edit_stack add_asset instead.",
         obj(
             dict(
                 summary=text(minLength=1, maxLength=500),
@@ -507,9 +714,12 @@ TOOLS = {
         grant="SET",
     ),
     "edit_stack": tool(
-        "Edit any layer, channel, mask, filter, text or decal of the set. One atomic change: if "
-        "any operation fails, nothing changes. New items take an id such as new:rust and keep that "
-        "name for the session.",
+        "Build and edit the set's layer stack: add library smart materials (add_asset) and turn "
+        "their master controls, show the baked normal and occlusion under them (add_baked), keep "
+        "the maps the model came with (add_model_maps), add fill layers, folders, masks, filters, text and decals, and change any field. One "
+        "atomic change: if any operation fails, nothing changes. New items take an id such as "
+        "new:rust and keep that name for the session. add_asset, add_baked and master controls "
+        "require Open Painter 0.20 or newer.",
         obj(
             dict(
                 summary=text(minLength=1, maxLength=500),
@@ -525,7 +735,11 @@ TOOLS = {
         "paint layer or as the mask of an existing layer.",
         obj(
             dict(
-                id=dict(ID, description="New paint layer, such as new:drips, or an earlier one"),
+                id=dict(
+                    ID,
+                    description="New paint layer, such as new:drips, or an earlier one. With "
+                    "mask_layer it names the painted mask instead, such as new:hand_mask",
+                ),
                 name=NAME,
                 mask_layer=dict(ID, description="Paint a mask on this layer instead"),
                 strokes=array(STROKE, 400, 1),
@@ -541,10 +755,12 @@ TOOLS = {
         obj(
             dict(
                 id=dict(
-                    ID, description="new:alias or an earlier paint destination from this session"
+                    ID,
+                    description="new:alias or a paint destination an assistant made earlier. "
+                    "With mask_layer it names the painted mask, such as new:stripe_mask",
                 ),
                 name=NAME,
-                mask_layer=ID,
+                mask_layer=dict(ID, description="Draw a mask on this layer instead"),
                 paths=array(PATH, 64, 1),
             ),
             ("id", "paths"),
@@ -552,8 +768,9 @@ TOOLS = {
         grant="SET",
     ),
     "edit_path": tool(
-        "Reshape or restyle one path created in this session, preserving its brush and channels. "
-        "Omitted settings stay unchanged. Returns the resulting path. Requires Open Painter 0.18 or newer.",
+        "Reshape or restyle one path an assistant drew and the artist has not changed, preserving "
+        "its brush and channels. Omitted settings stay unchanged. Returns the resulting path. "
+        "Requires Open Painter 0.18 or newer.",
         obj(dict(stroke=ID, changes=obj(PATH_FIELDS)), ("stroke", "changes")),
         grant="SET",
     ),
@@ -561,7 +778,11 @@ TOOLS = {
         "Measure channels on assigned UV texels in Blender, optionally compare with a layer or "
         "folder hidden. Reports mask coverage before layer opacity, channel statistics (linear "
         "luminance for colors, tilt for normals) and fraction changed by more than 1/255. "
-        "Requires Share previews and Open Painter 0.18 or newer.",
+        "With BASE_COLOR, ROUGHNESS or METALLIC it also returns checks: what a physically based "
+        "review finds (base color too dark or too bright, dim bare metal, metallic that is "
+        "neither metal nor not, flat roughness), each with the share of the surface it covers "
+        "and the masked top-level layers it lies under. Requires See its renders, ticked in "
+        "Blender, and Open Painter 0.18 or newer.",
         obj(
             dict(
                 channels=array(choice(*CHANNELS), 8, 1),
@@ -604,8 +825,13 @@ TOOLS = {
         read=True,
     ),
     "age_material": tool(
-        "Age the model's material with the physical simulation: what it is made of, its coats, "
-        "years, climate, use and care. Builds or re-drives an editable Material Aging folder.",
+        "Build one complete, physically simulated material and age it: a substrate, its primer, "
+        "paint and top coat, then years of climate, use and care. It makes an editable Material "
+        "Aging folder on top of the stack that covers everything under it, so it replaces the "
+        "look of the layers below rather than weathering them: set material, paint and "
+        "paint_color to what the part is. To keep other parts as they are, move the folder into "
+        "a part's folder or give it a MESH mask with edit_stack. A set holds one aging folder; "
+        "calling this again re-drives it.",
         obj(
             dict(
                 action=choice("APPLY", "REBUILD", "REMOVE", default="APPLY"),
@@ -633,8 +859,16 @@ TOOLS = {
     ),
     "render_view": tool(
         "Render the textured model from any side, or show one finished channel (map), one baked "
-        "mesh map (baked) or where one layer applies (mask_layer). Returns the picture when the "
-        "artist allows previews to be shared; otherwise it stays on their computer.",
+        "mesh map (baked), where one layer applies (mask_layer) or which faces a tag names (tag). "
+        "Those four are drawn flat in UV space, with statistics; with on_model they are drawn on "
+        "the model from the view you ask for, which shows where on the model a mask, a tag or a "
+        "bake lands. Returns the picture when the "
+        "artist allows previews to be shared; otherwise it stays on their computer. The picture "
+        "shows the edited set's meshes and whatever else the artist's scene renders; hidden "
+        "copies of the model and high-poly bake sources are left out, and left_out counts "
+        "them. Look at every render critically, and move the camera close (location and "
+        "target) to check detail: a wide shot hides flat roughness and soft edges. CYCLES is "
+        "slower and closest to a final frame.",
         obj(
             dict(
                 view=choice(
@@ -654,14 +888,39 @@ TOOLS = {
                 lens=number(8, 300, default=50),
                 width=integer(128, 1600, default=960),
                 height=integer(128, 1600, default=960),
-                lighting=choice("STUDIO", "DAYLIGHT", "OVERCAST", default="STUDIO"),
+                lighting=choice(
+                    "LOOKDEV",
+                    "STUDIO",
+                    "DAYLIGHT",
+                    "OVERCAST",
+                    default="LOOKDEV",
+                    description="LOOKDEV lights with a studio environment, so metal and gloss "
+                    "show real reflections: use it to judge materials. A glossy surface seen "
+                    "at a low angle reflects that bright studio and looks paler than its base "
+                    "color: judge colors under STUDIO or in the flat map",
+                ),
                 engine=choice("EEVEE", "CYCLES", default="EEVEE"),
                 samples=integer(1, 512, default=32),
                 ground=dict(BOOL, default=True),
-                hide=array(NAME, 64),
+                hide=array(
+                    NAME,
+                    64,
+                    description="Objects or whole collections to leave out of the picture, by name",
+                ),
                 map=choice(*CHANNELS),
                 baked=choice(*MAPS),
                 mask_layer=dict(ID, description="Show this layer's mask in white"),
+                tag=text(
+                    pattern="^[a-z0-9_]{1,40}$",
+                    description="Show the faces this tag names (tag_parts) in white",
+                ),
+                on_model=dict(
+                    BOOL,
+                    default=False,
+                    description="Draw the map, baked map, mask or tag on the set's meshes from "
+                    "view or location, unlit, in place of the flat UV picture. Check every tag "
+                    "and every mask that follows the model's shape this way before building on it",
+                ),
             )
         ),
         grant="ANY",
@@ -690,15 +949,56 @@ TOOLS = {
         ),
         grant="ANY",
     ),
-    "job_status": tool("Check the running or last bake, export or render job.", obj(), read=True),
+    "job_status": tool(
+        "Check the job that is running, or read the result of the last one. A request that "
+        "answered at once has no job: its answer was the result.",
+        obj(),
+        read=True,
+    ),
     "undo_change": tool("Undo this session's last change to the stack.", obj(), grant="SET"),
+}
+
+
+# What a client shows a person for each tool, beside its name.
+TITLES = {
+    "connection_status": "Check the connection",
+    "list_materials": "List Workshop materials",
+    "simulate_aging": "Simulate aging",
+    "preview_texture": "Preview a swatch",
+    "create_texture": "Create a swatch material",
+    "inspect_scene": "Inspect the scene",
+    "create_texture_set": "Create a texture set",
+    "configure_texture_set": "Configure the texture set",
+    "list_parts": "List mesh parts",
+    "tag_parts": "Tag mesh parts",
+    "bake_maps": "Bake mesh maps",
+    "get_material": "Read the layer stack",
+    "search_library": "Search the material library",
+    "describe_fields": "Read the guide and fields",
+    "author_material": "Propose material layers",
+    "edit_stack": "Edit the layer stack",
+    "paint_strokes": "Paint strokes",
+    "paint_paths": "Paint along paths",
+    "edit_path": "Edit a painted path",
+    "measure_material": "Measure and check the material",
+    "weather_relief": "Weather the relief",
+    "aging_timeline": "Plan an aging timeline",
+    "age_material": "Age the material",
+    "run_action": "Run an Open Painter action",
+    "render_view": "Render the model",
+    "export_textures": "Export textures",
+    "job_status": "Check a running job",
+    "undo_change": "Undo the last change",
 }
 
 
 def public():
     """What the relay publishes. The grant names stay in the add-on, which enforces them."""
     return {
-        name: {key: spec[key] for key in ("description", "inputSchema", "readOnly", "destructive")}
+        name: dict(
+            title=TITLES[name],
+            **{key: spec[key] for key in ("description", "inputSchema", "readOnly", "destructive")},
+        )
         for name, spec in TOOLS.items()
     }
 

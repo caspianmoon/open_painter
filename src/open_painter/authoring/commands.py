@@ -4,6 +4,7 @@ import hashlib
 import json
 from types import SimpleNamespace
 
+from ..constants import EDGE_GENERATORS
 from . import assets, document, schema, surfaces, physical_space
 from .schema import AuthoringError
 
@@ -33,16 +34,90 @@ def locks(ts):
         raise AuthoringError("Invalid saved protection settings") from None
 
 
-def protected(ts, before):
+def locked(ts, document):
+    """Every lock, and everything inside a locked folder."""
     paths = locks(ts)
     for path in list(paths):
-        if len(path) == 2 and path[0] == "layers" and any(l["id"] == path[1] for l in before["layers"]):
-            paths.extend(("layers", identifier) for identifier in scope_ids(before, path[1]) if identifier != path[1])
-    paths += [("layers", layer["id"]) for layer in before["layers"] if layer["type"] == "PAINT"]
-    # A painted mask on a fill/folder is authored content too.
-    paths += [("layers", layer["id"], "masks", mask["id"]) for layer in before["layers"]
-              for mask in layer["masks"] if mask["source"] in {"PAINT", "STROKES"}]
+        if len(path) == 2 and path[0] == "layers" and any(l["id"] == path[1] for l in document["layers"]):
+            paths.extend(("layers", identifier) for identifier in scope_ids(document, path[1]) if identifier != path[1])
     return paths
+
+
+def painted(document):
+    """Paint layers, and painted masks: on a fill or folder they are authored content too."""
+    return [("layers", layer["id"]) for layer in document["layers"] if layer["type"] == "PAINT"] + [
+        ("layers", layer["id"], "masks", mask["id"]) for layer in document["layers"]
+        for mask in layer["masks"] if mask["source"] in {"PAINT", "STROKES"}]
+
+
+def protected(ts, before, own=()):
+    """What an assistant may not change; ``own`` are the painted layers and masks it made itself."""
+    return locked(ts, before) + [path for path in painted(before) if path[-1] not in own]
+
+
+# What a folder does to all that it holds. Its labels, published outputs and caches change no look.
+SHOWS = {"visible", "bypass", "opacity", "blend_mode", "group_mode", "parent_id", "channels", "masks"}
+
+
+def around(document, inside):
+    """The folders around the layers ``inside``: {folder id: one of those layers in it}."""
+    parents = {layer["id"]: layer["parent_id"] for layer in document["layers"]}
+    folders = {}
+    for identifier in inside:
+        folder = parents.get(identifier)
+        while folder and folder not in folders:
+            folders[folder] = identifier
+            folder = parents.get(folder)
+    return folders
+
+
+def in_sight(document, path):
+    """Whether the mask or channel that the lock ``path`` names still shapes what its layer shows."""
+    layers = {layer["id"]: layer for layer in document["layers"]}
+    layer = layers.get(path[1])
+    masks, seen = layer["masks"] if layer else [], set()
+    while layer and layer["id"] not in seen:
+        if not layer["visible"] or layer.get("bypass") or layer["opacity"] <= 0:
+            return False
+        seen.add(layer["id"])
+        layer = layers.get(layer["parent_id"])
+    wanted = path[3] if path[2] == "masks" else ""
+    while wanted:
+        index = next((i for i, mask in enumerate(masks) if mask["id"] == wanted), None)
+        if index is None:
+            return False
+        own = masks[index]
+        if wanted != path[3] and (not own["enabled"] or own["strength"] <= 0):
+            return False  # its mask group is off
+        if any(mask["enabled"] and mask["operation"] == "NORMAL" and mask["strength"] >= 1
+               and mask["source"] not in {"FILTER", "ANCHOR"} and mask["parent_id"] == own["parent_id"]
+               for mask in masks[index + 1:]):
+            return False  # what follows replaces it
+        wanted = own["parent_id"]
+    return True
+
+
+def disturbed(before, after, held, changes=None):
+    """Why content that is ``held`` would look different though nothing writes to it, or "".
+
+    A folder shows its layers through its own opacity, blending, masks and filters: around a held
+    layer those are held as well. A held mask or channel has to stay in sight; the rest of its
+    layer, such as the color a painted mask lets through, is free.
+    """
+    names = {layer["id"]: layer["name"] for layer in before["layers"]}
+    held = [path for path in held if len(path) > 1 and path[0] == "layers" and path[1] in names]
+    folders = around(before, [path[1] for path in held if len(path) == 2])
+    for path, _, _ in document.changes(before, after) if changes is None else changes:
+        if len(path) > 2 and path[0] == "layers" and path[1] in folders and path[2] in SHOWS:
+            return (f"{names[folders[path[1]]]}, which the artist painted or locked, lies in {names[path[1]]}: "
+                    "hiding, moving, fading, masking or filtering that folder changes it too. "
+                    "Work on the layers beside it, or ask the artist to do this in Blender.")
+    for path in held:
+        if len(path) == 4 and in_sight(before, path) and not in_sight(after, path):
+            return (f"What the artist painted or locked on {names[path[1]]} would no longer show. "
+                    "Leave its layer and the folders around it visible, and let a mask added after it "
+                    "combine with it (operation MULTIPLY, MIN, MAX or ADD), not replace it.")
+    return ""
 
 
 def scope_ids(before, root_id=""):
@@ -57,12 +132,19 @@ def scope_ids(before, root_id=""):
         selected = expanded
 
 
-def validate_scope(ts, before, after, scope):
+def validate_scope(ts, before, after, scope, *, own=(), undo=False):
+    """Refuse a change outside ``scope`` or to protected content (``protected``).
+
+    ``undo`` is the artist's own click: it may take back what a folder did to layers that they
+    have painted in it since.
+    """
     allowed = scope_ids(before, scope)
     old_ids = {layer["id"] for layer in before["layers"]}
-    locked = protected(ts, before) + protected(ts, after)
+    held = protected(ts, before, own)
+    locked = held + protected(ts, after, own)
     changed_layers = set()
-    for path, _, _ in document.changes(before, after):
+    changes = document.changes(before, after)
+    for path, _, _ in changes:
         if len(path) < 2 or path[0] != "layers" or path[1] == "$order":
             continue
         identifier = path[1]
@@ -71,6 +153,8 @@ def validate_scope(ts, before, after, scope):
             raise AuthoringError("The proposal changes a layer outside the selected scope")
         if any(path[:len(lock)] == lock for lock in locked):
             raise AuthoringError("The proposal changes protected content. Narrow the instruction or unlock it.")
+    if not undo and (why := disturbed(before, after, held, changes)):
+        raise AuthoringError(why)
     if scope:
         all_allowed = scope_ids(after, scope)
         if any(layer["id"] not in old_ids and layer["id"] not in all_allowed for layer in after["layers"]):
@@ -79,7 +163,7 @@ def validate_scope(ts, before, after, scope):
     from ..evaluation.references import graph
     edges, _, _ = graph(namespace(before))
     by_id = {layer["id"]: layer for layer in before["layers"]}
-    changed_paths = [p for p, _, _ in document.changes(before, after)]
+    changed_paths = [p for p, _, _ in changes]
     for path in locked:
         if len(path) < 2 or path[0] != "layers" or path[1] not in by_id:
             continue
@@ -162,7 +246,7 @@ def validate_document(ts, before, after):
             required = set()
             if mask["source"] == "GENERATOR":
                 required = required_maps(mask["generator"])
-                if mask["generator"] in {"EDGE_WEAR", "CHIPS"} and mask["edge_source"] == "LIVE":
+                if mask["generator"] in EDGE_GENERATORS and mask["edge_source"] == "LIVE":
                     required = set()
             if mask["source"] == "BAKED":
                 required = {mask["map_type"]}
@@ -202,7 +286,9 @@ def validate_document(ts, before, after):
 
 
 def compile_proposal(ts, proposal, operation_id, *, scope="", objects=None, images=None, correspondences=None,
-                     observations=None):
+                     observations=None, budget=True, own=()):
+    """``budget`` False skips the shader texture estimate: the engine gives every unit its own
+    samplers, so a paired assistant's stack is bounded by the layer limits alone."""
     proposal = schema.validate(proposal)
     before = document.snapshot(ts)
     after = document.clone(before)
@@ -438,11 +524,15 @@ def compile_proposal(ts, proposal, operation_id, *, scope="", objects=None, imag
                 prop["anchor"] = identifier
     added_items = sum(len(layer["masks"]) + sum(len(c["effects"]) for c in layer["channels"]) for layer in after["layers"]) - sum(len(layer["masks"]) + sum(len(c["effects"]) for c in layer["channels"]) for layer in before["layers"])
     if count > schema.MAX_LAYERS or added_items > schema.MAX_ITEMS or len(after["layers"]) > 256:
-        raise AuthoringError("This proposal exceeds the layer/mask budget; split it into smaller edits")
+        raise AuthoringError(
+            f"This proposal exceeds the layer/mask budget; split it into smaller edits. It adds {count} layers "
+            f"and {max(added_items, 0)} masks and filters to a stack of {len(before['layers'])}; one change may add "
+            f"{schema.MAX_LAYERS} layers and {schema.MAX_ITEMS} masks and filters, and a stack holds 256 layers")
     surfaces.validate_patches(before, after, patches)
-    validate_scope(ts, before, after, scope)
+    validate_scope(ts, before, after, scope, own=own)
     validate_document(ts, before, after)
-    from .resource_budget import validate as validate_resources
-    validate_resources(before, after)
+    if budget:
+        from .resource_budget import validate as validate_resources
+        validate_resources(before, after)
     return dict(before=before, after=after, aliases=aliases, summary=proposal["summary"],
                 changes=document.report(before, after), operation_id=operation_id, patch_constraints=patches)

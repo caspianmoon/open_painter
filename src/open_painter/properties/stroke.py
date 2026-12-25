@@ -86,6 +86,9 @@ class OP_Stroke(bpy.types.PropertyGroup):
     scope: bpy.props.StringProperty(options={'HIDDEN'}, update=touched,
                                     description='Texture set ids permitted to render this stroke')
     scope_version: bpy.props.IntProperty(default=0, options={'HIDDEN'}, update=touched)
+    # Set on a stroke a paired assistant painted: a digest of the stroke as it left it. A later
+    # session may change such a stroke while the digest still fits. Empty for the artist's own.
+    authored: bpy.props.StringProperty(options={'HIDDEN'})
 
 
 class OP_VectorBrushSettings(bpy.types.PropertyGroup):

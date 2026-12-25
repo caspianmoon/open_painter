@@ -6,8 +6,11 @@ masks. Metadata records identity/provenance only. Artist edits remain visible.
 import hashlib
 import json
 
+import numpy as np
+
+from ..constants import PATTERN_CELLS
 from . import assets, document, physical_space
-from .schema import AuthoringError
+from .schema import AuthoringError, SizeUnknown
 
 # Restrained construction defaults; no asset names, benchmark IDs or prompts.
 FAMILIES = {
@@ -44,13 +47,61 @@ def _metadata(identifier, field, channels, frame, extent, provenance="PROCEDURAL
         note="Shared structure with separate channel transfer functions; not color-derived roughness or height"), sort_keys=True)
 
 
+# How far from a board's middle the heart of its log lies, in widths of one growth ring.
+RINGS = 30
+
+
+def _frame(values, usual):
+    """The frame a surface lies in. Axes are world directions, so giving one asks for that frame."""
+    return values.get("frame", "WORLD" if "axis_u" in values or "axis_v" in values else usual)
+
+
+def _axes(values):
+    """The directions across and along the grain. One that is left out follows from the other."""
+    across, along = values.get("axis_u"), values.get("axis_v")
+    for given in (across, along):
+        if given is not None and not np.linalg.norm(given) > 1e-6:
+            raise AuthoringError("axis_u and axis_v are directions: give each a length")
+    def beside(axis):
+        axis = np.asarray(axis, np.float64) / np.linalg.norm(axis)
+        other = np.eye(3)[np.argmin(np.abs(axis))]
+        other = other - axis * (other @ axis)
+        return [float(value) for value in other / np.linalg.norm(other)]
+    if across is None and along is None:
+        return [1, 0, 0], [0, 1, 0]
+    across = beside(along) if across is None else across
+    along = beside(across) if along is None else along
+    if np.linalg.norm(np.cross(across, along)) <= 1e-3 * np.linalg.norm(across) * np.linalg.norm(along):
+        raise AuthoringError("axis_u (across the grain) and axis_v (along it) must point in different directions")
+    return across, along
+
+
+def _beside_the_model(ts, across, along, reach):
+    """A place for the heart of the log that no part of the model holds.
+
+    Growth rings run around the frame's origin. Around the world's they would vanish on a model
+    that stands off to one side, and they mirror on any surface the heart lies in.
+    """
+    u = np.asarray(across, np.float64) / np.linalg.norm(across)
+    w = np.cross(u, along)
+    w /= np.linalg.norm(w)
+    corners = [np.asarray(ref.object.matrix_world, np.float64) @ np.array([*corner, 1])
+               for ref in ts.assignments if ref.object for corner in ref.object.bound_box]
+    if not corners:
+        return [0, 0, 0]
+    corners = np.asarray(corners)[:, :3]
+    middle = (corners.min(axis=0) + corners.max(axis=0)) / 2
+    side = float(np.ptp(corners @ u)) / 2
+    return [float(value) for value in middle - u * (side + reach) - w * (.35 * reach)]
+
+
 def _configure(ts, layer, spec, values, source_id, *, role="SURFACE"):
     color = values.get("color", spec["color"])
     roughness = values.get("roughness_range", spec["roughness"])
     if roughness[0] > roughness[1] or roughness[1] - roughness[0] > .7:
         raise AuthoringError("Roughness range must increase and span at most 0.7")
     seed = values.get("seed", 1)
-    frame = values.get("frame", "COMPONENT" if layer["surface_family"] == "WOOD" else "OBJECT")
+    frame = _frame(values, "COMPONENT" if layer["surface_family"] == "WOOD" else "OBJECT")
     period = values.get("period_m", spec["period"])
     known = physical_space.capture(ts)["status"] == "KNOWN"
     if known and "relative_period" in values:
@@ -59,12 +110,18 @@ def _configure(ts, layer, spec, values, source_id, *, role="SURFACE"):
         defaults = {"frame": "WORLD", "origin": [0, 0, 0],
                     "axis_u": [1, 0, 0], "axis_v": [0, 1, 0]}
         if any(key in values and values[key] != default for key, default in defaults.items()):
-            raise AuthoringError("Physical size is unknown; relative surfaces use the default world frame. "
-                                 "Declare physical size before requesting object/member frames or custom origins/axes")
+            raise SizeUnknown("Physical size is unknown; relative surfaces use the default world frame. "
+                              "Declare physical size before requesting object/member frames or custom origins/axes")
         frame = "LEGACY_RELATIVE_WORLD"
     if "period_m" in values or "height_m" in values:
         physical_space.require(ts)
     mpu = physical_space.require(ts) if known else 1
+    across, along = _axes(values)
+    origin, offset = values.get("origin", [0, 0, 0]), 0
+    if known and layer["surface_family"] == "WOOD":
+        offset = RINGS * period / mpu
+        if frame == "WORLD" and "origin" not in values:
+            origin = _beside_the_model(ts, across, along, offset)
     field = spec["field"]
     channels = ["BASE_COLOR", "ROUGHNESS", "HEIGHT"]
     for prop in layer["channels"]:
@@ -86,15 +143,14 @@ def _configure(ts, layer, spec, values, source_id, *, role="SURFACE"):
             prop.update(material_mapping_version=1, material_meters_per_unit=mpu,
                         material_period_m=period, material_frame=frame,
                         material_height_m=values.get("height_m", spec["height"]),
-                        material_origin=values.get("origin", [0, 0, 0]),
-                        material_axis_u=values.get("axis_u", [1, 0, 0]),
-                        material_axis_v=values.get("axis_v", [0, 1, 0]),
+                        material_origin=origin, material_axis_u=across, material_axis_v=along,
+                        material_member_offset=offset,
                         material_directional=layer["surface_family"] == "WOOD")
         else:
             # Relative scale is explicitly disclosed and never called metric.
             length = max((max(ref.object.dimensions) for ref in ts.assignments if ref.object), default=1)
             relative = values.get("relative_period", .015)
-            prop.update(procedural_scale=min(512, 1 / max(length * relative, 1e-5)),
+            prop.update(procedural_scale=min(PATTERN_CELLS, 1 / max(length * relative, 1e-5)),
                         procedural_height=.001 if key == "HEIGHT" else .0)
         if key == "HEIGHT":
             prop["value"] = .5
@@ -135,8 +191,8 @@ def expand(ts, cmd, root_id, parent_id, allocate, objects=None):
         # The one inverted mask removes the dielectric coating and exposes the
         # underlying metal. Strength is paint-loss opacity, not coverage area.
         wear = _mask(allocate("paint-loss"), "Paint loss (reveals substrate)", "GENERATOR",
-                     generator="EDGE_WEAR", amount=values.get("wear_coverage", .2), noise_strength=.55,
-                     noise_scale=64, seed=values.get("seed", 1), invert=True,
+                     generator="WORN_EDGES", amount=values.get("wear_coverage", .2), noise_strength=1,
+                     contrast=7, noise_scale=64, seed=values.get("seed", 1), invert=True,
                      strength=values.get("paint_loss_opacity", 1))
         available = {m.kind for m in ts.baked_maps if m.image}
         if "CURVATURE" not in available:
@@ -160,10 +216,10 @@ def expand(ts, cmd, root_id, parent_id, allocate, objects=None):
             chips = _mask(allocate("chips"), "Physical circular chip breakup", "PROCEDURAL",
                 parent_id=group["id"], procedural="DOTS", surface_role="CHIP_PATTERN",
                 material_source_id=allocate("chip-source"), operation="MULTIPLY",
-                material_frame=values.get("frame", "OBJECT"),
+                material_frame=_frame(values, "OBJECT"),
                 material_origin=values.get("origin", [0, 0, 0]),
-                material_axis_u=values.get("axis_u", [1, 0, 0]),
-                material_axis_v=values.get("axis_v", [0, 1, 0]))
+                material_axis_u=_axes(values)[0],
+                material_axis_v=_axes(values)[1])
             chips.update(physical_space.mask_values(ts, chips, {"chip_radius_m": values["chip_radius_m"]}))
             fill["masks"].extend((group, wear, chips))
         else:

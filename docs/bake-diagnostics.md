@@ -41,6 +41,15 @@ space) and returns exactly overlapping pairs:
 are `WARNING`; stacked/mirrored islands are `INFO`, because symmetric assets
 stack islands deliberately. Messages name the other overlapping objects.
 
+An overlap of hidden faces with faces in sight is `INFO` too, because the bakes
+settle it (`geometry/shared_texels.py`). Models from other tools often lay the
+back of a plate or the inside of a lock over the side in sight. Two UV shells
+that lie over one another are compared by how open they are: the share of rays
+that escape, and the room in front of the surface. One less than 0.6 times as
+open as the other bakes first and the other over it, in every map and whatever
+the order of faces and objects in the file. Shells that are about equally open,
+such as mirrored halves, keep that order.
+
 ## Sampled cage-ray coverage
 
 `diagnostics.ray_coverage(ts, samples=20000, seed=0)` is the optional

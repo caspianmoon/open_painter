@@ -6,7 +6,7 @@ from textwrap import wrap
 import bpy
 
 from ..core.project_manager import active_set
-from ..studio import bridge, workshop
+from ..studio import bridge, clients, workshop
 from ..studio.presets import LABELS, PRESETS
 from ..studio.recipe import MASKS
 from .native import PainterPanel
@@ -67,22 +67,32 @@ class OP_WorkshopSettings(bpy.types.PropertyGroup):
     )
     level: bpy.props.FloatProperty(name="Height level", min=0, max=1, default=0.5)
     allow: bpy.props.BoolProperty(
-        name="Allow edits to this set",
+        name="Edit this set",
         options={"SKIP_SAVE"},
         description="The assistant can change this texture set's layers, masks and decals. "
         "Your painted and locked layers stay as they are",
     )
     setup: bpy.props.BoolProperty(
-        name="Allow scene setup",
+        name="Set up this scene",
         options={"SKIP_SAVE"},
         description="The assistant can also create texture sets on your meshes, name their parts, "
         "bake maps and add geometry effects",
     )
     share: bpy.props.BoolProperty(
-        name="Share previews",
+        name="See its renders",
         options={"SKIP_SAVE"},
         description="Send the pictures the assistant renders through the MCP relay so it can see "
         "its work. When off, they are only saved on this computer",
+    )
+    client: bpy.props.EnumProperty(
+        name="Assistant",
+        description="The assistant you work in. Copy Setup gives what it needs to join this session",
+        items=[(key, label, where) for key, label, where in clients.CLIENTS],
+    )
+    starter: bpy.props.EnumProperty(
+        name="First message",
+        description="A first message to send your assistant. Copy it, fill in the brackets",
+        items=[(key, label, body) for key, label, body in clients.PROMPTS],
     )
 
 
@@ -117,27 +127,73 @@ def recipe(s):
     return data
 
 
+def to_clipboard(wm, text):
+    """The one place a copy button writes, so a test without a clipboard can see what it wrote."""
+    wm.clipboard = text
+
+
+def copied(action, choices):
+    """What a copy button puts on the clipboard and says, or None when there is nothing to copy."""
+    if action == "PROMPT":
+        return (
+            clients.PROMPT_TEXT[choices.starter],
+            "Copied. Paste it into your assistant and fill in the brackets",
+        )
+    if not bridge.token:
+        return None
+    if action == "SETUP":
+        return (
+            clients.setup(choices.client, bridge.endpoint(), bridge.token),
+            f"Copied. {clients.WHERE[choices.client]}",
+        )
+    return (
+        bridge.config() if action == "CONFIG" else bridge.token,
+        "Copied private session credential",
+    )
+
+
 class OP_OT_workshop_pair(bpy.types.Operator):
     bl_idname = "open_painter.workshop_pair"
     bl_label = "Open Painter MCP"
     action: bpy.props.EnumProperty(
-        items=[(k, k.title(), "") for k in ("CONNECT", "DISCONNECT", "TOKEN", "CONFIG", "OUTPUT")]
+        items=[
+            (k, k.title(), "")
+            for k in ("CONNECT", "DISCONNECT", "TOKEN", "CONFIG", "SETUP", "PROMPT", "OUTPUT")
+        ]
     )
+
+    @classmethod
+    def description(cls, context, properties):
+        return {
+            "CONNECT": "Start a private session an AI assistant can join. Nothing is shared "
+            "until you copy its setup into your assistant",
+            "DISCONNECT": "End the session. The assistant loses access at once",
+            "TOKEN": "Copy this session's key. Treat it like a password",
+            "CONFIG": "Copy this session as a JSON server entry. It contains the session's key",
+            "SETUP": "Copy what the chosen assistant needs to join this session. It contains "
+            "the session's key: treat it like a password",
+            "PROMPT": "Copy a first message to send your assistant",
+            "OUTPUT": "Open the latest result's folder",
+        }[properties.action]
 
     def execute(self, context):
         wm = context.window_manager
         try:
+            choices = wm.open_painter_workshop
             if self.action == "CONNECT":
-                choices = wm.open_painter_workshop
                 bridge.connect(context, choices.allow, choices.setup, choices.share)
                 choices.allow = choices.setup = choices.share = False
             elif self.action == "DISCONNECT":
                 bridge.disconnect()
-            elif self.action == "OUTPUT" and workshop.latest:
-                bpy.ops.wm.path_open(filepath=str(workshop.latest))
-            elif bridge.token:
-                wm.clipboard = bridge.config() if self.action == "CONFIG" else bridge.token
-                self.report({"INFO"}, "Copied private session credential")
+            elif self.action == "OUTPUT":
+                if workshop.latest:
+                    bpy.ops.wm.path_open(filepath=str(workshop.latest))
+            else:
+                found = copied(self.action, choices)
+                if found:
+                    text, said = found
+                    to_clipboard(wm, text)
+                    self.report({"INFO"}, said)
             return {"FINISHED"}
         except Exception as exc:
             self.report({"ERROR"}, str(exc))
@@ -168,46 +224,96 @@ class OP_OT_workshop_generate(bpy.types.Operator):
             return {"CANCELLED"}
 
 
-class OP_PT_workshop(PainterPanel, bpy.types.Panel):
-    bl_label = "Material Workshop"
+class OP_PT_assistant(PainterPanel, bpy.types.Panel):
+    """Pair an outside AI assistant with this scene, hand it its setup and follow what it does.
+
+    First in the tab: it is how most work with an assistant starts. The Material Assistant
+    below it is the built-in one, which takes an instruction typed in Blender.
+    """
+
+    bl_label = "Connect an AI Assistant"
     bl_category = "Assistant"
-    bl_order = 1
+    bl_order = 0
 
     def draw(self, context):
         layout = self.layout
         s = context.window_manager.open_painter_workshop
         ts = active_set(context)
-        box = layout.box()
-        box.label(text=bridge.label, icon="LINKED" if bridge.connection else "UNLINKED")
+        layout.label(text=bridge.label, icon="LINKED" if bridge.connection else "UNLINKED")
         if not bridge.connection:
+            for line in wrap(
+                "Let Claude, Cursor or another assistant texture this model. You choose what "
+                "it may do, and Ctrl+Z undoes each change.",
+                36,
+            ):
+                layout.label(text=line)
+            box = layout.box()
+            box.label(text="The assistant may")
             if ts:
-                box.prop(s, "allow")
-                if s.allow:
-                    box.label(text=ts.name)
-            box.prop(s, "setup")
-            box.prop(s, "share")
-            box.operator("open_painter.workshop_pair", text="Connect MCP").action = "CONNECT"
-            box.operator(
-                "wm.url_open", text="Connection guide", icon="HELP"
+                box.prop(s, "allow", text=f"Edit {ts.name}")
+            box.prop(s, "setup", text="Set up this scene")
+            box.prop(s, "share", text="See its renders")
+            if not (s.allow or s.setup):
+                box.label(text="Nothing ticked: it only makes swatches", icon="INFO")
+            layout.operator(
+                "open_painter.workshop_pair", text="Start a Session", icon="PLAY"
+            ).action = "CONNECT"
+            layout.operator(
+                "wm.url_open", text="How pairing works", icon="HELP"
             ).url = "https://mcp.openpainter.dev/"
+            return
+        session = bridge.session
+        edited = next(
+            (t for t in context.scene.open_painter.texture_sets if t.id == session.current),
+            None,
+        )
+        column = layout.column(align=True)
+        if edited is not None:
+            column.label(text=f"Editing {edited.name}", icon="TEXTURE")
+        elif "SCENE" in session.grants:
+            column.label(text="Can set up this scene", icon="SCENE_DATA")
         else:
-            session = bridge.session
-            edited = next(
-                (t for t in context.scene.open_painter.texture_sets if t.id == session.current),
-                None,
-            )
-            if edited is not None:
-                box.label(text=f"Editing {edited.name}", icon="TEXTURE")
-            elif "SCENE" in session.grants:
-                box.label(text="Can set up this scene")
-            else:
-                box.label(text="Local files only")
-            if "VIEWS" in session.grants:
-                box.label(text="Previews are shared", icon="HIDE_OFF")
-            row = box.row(align=True)
-            for key, text in (("TOKEN", "Copy Token"), ("CONFIG", "Copy Config")):
-                row.operator("open_painter.workshop_pair", text=text).action = key
-            box.operator("open_painter.workshop_pair", text="Disconnect").action = "DISCONNECT"
+            column.label(text="Swatches only: no scene access", icon="LOCKED")
+        column.label(
+            text="Sees its renders" if "VIEWS" in session.grants else "Renders stay here",
+            icon="HIDE_OFF" if "VIEWS" in session.grants else "HIDE_ON",
+        )
+        box = layout.box()
+        box.label(text="1. Connect your assistant")
+        box.prop(s, "client", text="")
+        box.operator(
+            "open_painter.workshop_pair", text="Copy Setup", icon="COPYDOWN"
+        ).action = "SETUP"
+        for line in wrap(clients.WHERE[s.client] + ".", 36):
+            box.label(text=line)
+        box = layout.box()
+        box.label(text="2. Tell it what to do")
+        box.prop(s, "starter", text="")
+        box.operator(
+            "open_painter.workshop_pair", text="Copy First Message", icon="COPYDOWN"
+        ).action = "PROMPT"
+        if session.changes:
+            box = layout.box()
+            box.label(text="What it changed (Ctrl+Z undoes)")
+            for change in list(session.changes)[-5:][::-1]:
+                box.label(text=str(change["summary"])[:44], icon="DOT")
+        row = layout.row(align=True)
+        for key, text in (("TOKEN", "Copy Key"), ("CONFIG", "Copy JSON")):
+            row.operator("open_painter.workshop_pair", text=text).action = key
+        layout.operator(
+            "open_painter.workshop_pair", text="End Session", icon="X"
+        ).action = "DISCONNECT"
+
+
+class OP_PT_workshop(PainterPanel, bpy.types.Panel):
+    bl_label = "Material Workshop"
+    bl_category = "Assistant"
+    bl_order = 2
+
+    def draw(self, context):
+        layout = self.layout
+        s = context.window_manager.open_painter_workshop
+        ts = active_set(context)
         if workshop.icons and "swatch" in workshop.icons:
             row = layout.row()
             row.alignment = "CENTER"
@@ -259,5 +365,6 @@ CLASSES = (
     OP_OT_workshop_generate,
     OP_OT_workshop_pair,
     bridge.OP_OT_workshop_commit,
+    OP_PT_assistant,
     OP_PT_workshop,
 )

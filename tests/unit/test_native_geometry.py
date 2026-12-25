@@ -167,6 +167,21 @@ class GeometryTests(unittest.TestCase):
         with self.assertRaises(ValueError):   # a float into an int map is not an assignment cast here
             raster_assign(self.lib, uv, n, [(values[0], np.zeros((n, n, 3), np.int32))])
 
+    def test_draw_is_the_same_without_the_library(self):
+        rng = np.random.default_rng(77)
+        uv = rng.uniform(-.1, 1.1, size=(140, 3, 2)).astype(np.float32)
+        uv[8] = uv[90] = ((0, 0), (1, 0), (0, 1))
+        for values, kind in ((rng.normal(size=140).astype(np.float32), np.float32), (rng.integers(0, 900, 140), np.int32)):
+            maps = []
+            for lib in (self.lib, None):
+                out = np.full((64, 64), -1, kind)
+                with patch('open_painter.native_bridge.lifecycle.cpu_library', return_value=lib):
+                    uv_rasterizer.draw(uv, values, out)
+                    uv_rasterizer.draw(uv[:0], values[:0], out)
+                maps.append(out)
+            np.testing.assert_array_equal(*maps)
+            self.assertTrue((maps[0] == -1).any() and (maps[0] != -1).any())
+
     def test_raster_ownership_is_build_ownerships_batch_loop(self):
         rng = np.random.default_rng(6203)
         uv = rng.uniform(-.1, 1.1, size=(240, 3, 2)).astype(np.float32)

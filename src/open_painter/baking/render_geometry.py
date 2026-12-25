@@ -49,7 +49,7 @@ def scope(context, originals, required=None, flush=False):
 
 
 def objects(context, originals, scene, owned_objects, owned_meshes, owned_groups=None, required=None, flush=False):
-    from ..geometry.snapshots import depsgraph_for, evaluable
+    from ..geometry.snapshots import depsgraph_for, evaluable, resting_world
     owned_groups = [] if owned_groups is None else owned_groups
     originals = list(originals)
     if flush:
@@ -63,7 +63,8 @@ def objects(context, originals, scene, owned_objects, owned_meshes, owned_groups
     # every original some layer can evaluate is. The rest — a high-poly or a generated helper
     # disabled in viewports to keep the scene responsive — keep their base transform and
     # modifier values, and their copies are evaluated in the owned scene as before.
-    graph = depsgraph_for(context.scene, evaluable(context.scene, originals) if required is None else required)
+    live = set(evaluable(context.scene, originals))
+    graph = depsgraph_for(context.scene, list(live) if required is None else required)
     scene.render.fps = context.scene.render.fps
     scene.render.fps_base = context.scene.render.fps_base
     scene.frame_set(context.scene.frame_current, subframe=context.scene.frame_subframe)
@@ -81,7 +82,10 @@ def objects(context, originals, scene, owned_objects, owned_meshes, owned_groups
         obj.animation_data_clear()
         obj.parent = None
         obj.constraints.clear()
-        obj.matrix_world = evaluated.matrix_world.copy()
+        # No layer keeps the world matrix of a disabled original current, and one that was
+        # disabled since it was made (a script-built high-poly) still has the identity: its
+        # copy would be staged at the origin and every ray would miss it.
+        obj.matrix_world = evaluated.matrix_world.copy() if original in live else resting_world(original)
         obj.hide_render = obj.hide_viewport = obj.hide_select = False
         for modifier in obj.modifiers:
             value = evaluated.modifiers.get(modifier.name)

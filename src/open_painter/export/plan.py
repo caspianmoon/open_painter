@@ -116,13 +116,9 @@ def scope_sets(context, scope):
     return ([ts], "") if ts is not None else ([], "Create a texture set first")
 
 
-def definitions(preset, settings):
-    from .presets import blender, custom, gltf, godot, unity, unity_hdrp, unity_urp, unreal
-    if preset == "CUSTOM":
-        return custom.outputs(settings)
-    modules = {"BLENDER": blender, "UNREAL": unreal, "UNITY": unity, "GODOT": godot, "GLTF": gltf,
-               "UNITY_URP": unity_urp, "UNITY_HDRP": unity_hdrp}
-    return modules[preset].outputs()
+def definitions(preset, settings, ts=None):
+    from . import exporter
+    return exporter.definitions(preset, settings, ts)
 
 
 def packing_text(definition):
@@ -211,7 +207,7 @@ def resolve(context, *, contents="TEXTURES", scope="ACTIVE", folder_source="PROJ
             continue
         extension = "png" if used["file_format"] == "PNG" else "tif"
         from .exporter import set_filename
-        for label, definition in definitions(used["preset"], settings):
+        for label, definition in definitions(used["preset"], settings, ts):
             if naming == "TARGET":
                 name = set_filename(ts, label, extension, naming=lambda set_name, channel, ext:
                     target_registry.filename(target, set_name, channel, ext, settings.prefix, settings.suffix))

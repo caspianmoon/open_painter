@@ -133,10 +133,12 @@ def recipe_version(ts):
 
 def _document(ts, latest=False):
     result = prediction(ts)
-    builder = document
-    if not latest and recipe_version(ts) < document.VERSION:
-        from . import document_v1 as builder
-    return builder.build(result["state"], result["construction"], seed=int(ts.aging.seed))
+    version = document.VERSION if latest else recipe_version(ts)
+    state, construction, seed = result["state"], result["construction"], int(ts.aging.seed)
+    if version < 2:
+        from . import document_v1
+        return document_v1.build(state, construction, seed=seed)
+    return document.build(state, construction, seed=seed, version=version)
 
 
 def _available(ts):

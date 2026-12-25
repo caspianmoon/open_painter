@@ -235,6 +235,14 @@ def _coordinates(prop, n, y0, y1):
     return cs * u - sn * v + .5 + prop.offset[0], sn * u + cs * v + .5 + prop.offset[1]
 
 
+def texel_extent(prop, tile=1.):
+    """The length of one UV tile in the coordinates a pattern is read at: ``tile`` is its length on
+    the surface where they are the surface's (``projection.spans``), 1 where they are the layout's.
+
+    Its share per texel is what ``procedurals.FILTERED`` patterns draw their thin marks for."""
+    return max(abs(value) for value in prop.scale) * tile
+
+
 def _procedural_block(prop, n, y0, y1, ts, geometry_cache):
     """Cache source scalar by coordinates, excluding the destination channel."""
     from . import material_space
@@ -247,29 +255,27 @@ def _procedural_block(prop, n, y0, y1, ts, geometry_cache):
         if material_space.enabled(prop):
             result = material_space.block(prop, n, y0, y1, ts, geometry_cache)
         elif prop.projection == "TRIPLANAR":
-            from ..painting.projection import geometry
-            if "geometry" in geometry_cache:
-                positions, normals = geometry_cache["geometry"]
-            else:
-                positions, normals = geometry(ts, n)
-                geometry_cache["geometry"] = (positions, normals)
+            from ..painting.projection import rastered, spans
+            positions, normals = rastered(ts, n, geometry_cache)
             positions, normals = positions[y0:y1], normals[y0:y1]
             weights = np.abs(normals)
             weights = (weights / np.maximum(weights.max(axis=-1, keepdims=True), 1e-8)) ** prop.triplanar_hardness
             weights /= np.maximum(weights.sum(axis=-1, keepdims=True), 1e-8)
             result = np.zeros((y1 - y0, n), np.float32)
             cs, sn = np.cos(prop.rotation), np.sin(prop.rotation)
+            texel = (texel_extent(prop, spans(ts, n, geometry_cache)[y0:y1]) / n
+                     if procedurals.filtered(prop.procedural) else 0.)
             for axis, (a, b) in enumerate(((1, 2), (0, 2), (0, 1))):
                 if not np.any(weights[..., axis] > 1e-8):
                     continue
                 u, v = positions[..., a] * prop.scale[0], positions[..., b] * prop.scale[1]
                 u, v = cs * u - sn * v + prop.offset[0], sn * u + cs * v + prop.offset[1]
                 result += procedurals.evaluate(prop.procedural, u, v, seed=prop.procedural_seed,
-                                                scale=prop.procedural_scale) * weights[..., axis]
+                                                scale=prop.procedural_scale, texel=texel) * weights[..., axis]
         else:
             u, v = _coordinates(prop, n, y0, y1)
             result = procedurals.evaluate(prop.procedural, u, v, seed=prop.procedural_seed,
-                                           scale=prop.procedural_scale)
+                                           scale=prop.procedural_scale, texel=texel_extent(prop) / n)
         geometry_cache[key] = result
         return result
     return geometry_cache[key]
@@ -550,12 +556,8 @@ def _sample_fill(texture, prop, n, y0, y1, ts, geometry_cache):
     if material_space.enabled(prop):
         return material_space.sample_image(texture, prop, n, y0, y1, ts, geometry_cache)
     if prop.projection == "TRIPLANAR":
-        from ..painting.projection import geometry, triplanar
-        if "geometry" in geometry_cache:
-            positions, normals = geometry_cache["geometry"]
-        else:
-            positions, normals = geometry(ts, n)
-            geometry_cache["geometry"] = (positions, normals)
+        from ..painting.projection import rastered, triplanar
+        positions, normals = rastered(ts, n, geometry_cache)
         return triplanar(texture, positions[y0:y1], normals[y0:y1], prop)
     u, v = _coordinates(prop, n, y0, y1)
     return sample_uv(texture, u, v, prop.filtering, prop.tiling)

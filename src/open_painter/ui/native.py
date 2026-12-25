@@ -6,7 +6,7 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
 
-from ..constants import BLEND_ITEMS
+from ..constants import BLEND_ITEMS, EDGE_GENERATORS
 from ..core import layer_stack
 from ..core.layer_stack import active, channel_for, visible_rows
 from ..core.project_manager import active_set, require_set
@@ -258,10 +258,8 @@ def missing_requirements(context, entry):
         from ..smart_materials import portable
         required = portable.requirements(portable.header(entry[2]))
     elif entry[1] == "SMART_MASK":
-        from ..smart_masks.library import PRESETS
-        from ..generators.base import required_maps
-        preset = next((p for p in PRESETS if p[0] == entry[0]), None)
-        required = required_maps(preset[1]) if preset else set()
+        from ..smart_masks.library import required_maps
+        required = required_maps(entry[0])
     available = {entry.kind for entry in ts.baked_maps if entry.image and all(entry.image.size)}
     return sorted(required - available)
 
@@ -360,12 +358,10 @@ class OP_OT_native_asset(SafeOperator, bpy.types.Operator):
             from .assets_panel import apply_document
             apply_document(context, require_set(context), entry[2])
         elif entry[1] == "SMART_MASK":
-            from ..smart_masks.library import apply, PRESETS
-            from ..generators.base import required_maps
+            from ..smart_masks.library import apply, required_maps
             from ..baking.bake_manager import refresh_stale_curvature
             ts = require_set(context)
-            preset = next((p for p in PRESETS if p[0] == entry[0]), None)
-            refreshed = preset and refresh_stale_curvature(ts, required_maps(preset[1]), context)
+            refreshed = refresh_stale_curvature(ts, required_maps(entry[0]), context)
             if refreshed:
                 self.report({"INFO"}, "Rebaking the edge map in the background; the mask updates when it lands"
                             if refreshed == 'QUEUED' else "Edge map rebaked with smooth curvature before adding the mask")
@@ -933,8 +929,12 @@ def draw_generator_controls(layout, ts, layer):
         row.label(text=f"{title} Mask", icon="MOD_MASK")
         op = row.operator("open_painter.native_select", text="Edit Mask", icon="PREFERENCES")
         op.layer_id, op.mask = layer.id, True
+        if mask.source == "NOISE":   # it reads no amount or contrast: its levels shape it
+            box.prop(mask, "black", slider=True)
+            box.prop(mask, "white", slider=True)
+            continue
         box.prop(mask, "amount", slider=True)
-        if mask.source == "GENERATOR" and mask.generator in {"EDGE_WEAR", "CHIPS"}:
+        if mask.source == "GENERATOR" and mask.generator in EDGE_GENERATORS:
             from ..baking.maps.curvature import edge_map_set_complete
             radius = ts.bake.mean_curvature_distance
             box.prop(mask, "edge_source", text="Edges")

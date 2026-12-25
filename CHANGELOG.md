@@ -1,5 +1,181 @@
 # Changes
 
+## 0.20.0 — AI-first texturing
+
+- **Connect an AI Assistant.** The Assistant tab opens with this new panel: choose what the
+  assistant may do, start a session, pick your client (Claude Code, Claude, Cursor, VS Code,
+  Codex, Gemini CLI, Zed or another) and copy the setup it needs. Copy a first message for
+  five common jobs, and see what the assistant changed.
+- **Smart materials over MCP.** `edit_stack` has a new `add_asset` operation that builds
+  any of the 50 library materials exactly as the Layers panel does, with its master
+  controls. An assistant sets them when it adds the material and tunes them later with
+  `set`. `search_library` lists every material with its controls, and every effect with
+  the amount its mask starts at. The shader input budget no longer stops a model with
+  several smart materials.
+- **Sized to the model.** Library patterns and relief depth are fitted to the model's real
+  size, so leather grain and chipped paint look right on a hand-sized prop as on a truck.
+  An assistant's bakes follow it too: the curvature edge width, bevel radius, ray distance
+  and cage distance scale with the model unless the call sets them, and `bake_maps` answers
+  with the edge width it used. Edge wear then draws a fine line along an edge instead of
+  covering the face beside it.
+- **Meshes without UVs.** `create_texture_set` can unwrap them, packs every island into one
+  layout at one texel density, and reports texel density, UV use and UV problems. The
+  layout follows the size the scene shows each object at: a part scaled as an object no
+  longer comes out stretched or with more texture than its size earns.
+- **Meshes laid out one by one.** Kit pieces that each fill the UV square overlap in one
+  texture set. `create_texture_set` reports that in one line, and `configure_texture_set`
+  with `pack` lays them out together in a new UV map. Their own UV maps stay in the file.
+- **Stretched UVs.** `create_texture_set` names the meshes whose UVs do not follow their
+  surface, such as a box that kept a cube's layout. `configure_texture_set` with `unwrap`
+  cuts and flattens those again and lays the whole set out together.
+- **Meshes with several materials.** A set that textures some of a mesh's material slots
+  lists and tags only the faces in those slots. `pack` and `unwrap` refuse such a mesh: a
+  new layout would move the UVs of its other materials too.
+- **Imported game models.** glTF files, and FBX as many tools write it, cut a mesh open along
+  every UV seam and hard edge: a pistol of 13 parts arrived as 290 loose pieces.
+  `list_parts` now counts the parts the artist modelled. With `islands` it lists the pieces
+  of the UV layout instead, and a `tag_parts` rule can name them, so a checkered panel or a
+  single board is one tag with a clean edge.
+- **The maps a model comes with.** A finished model often keeps its finest relief, such as
+  fur or folds, in a normal map and not in its faces, and a new texture set used to drop it.
+  `create_texture_set` now names the images the model's own material shows, and `edit_stack`
+  `add_model_maps` keeps the normal map under the new materials. It can also bring base
+  color, roughness and metallic, packed maps included, to go on from the artist's own look.
+- **Masks that name a layer.** A mask field that reads another layer takes that layer's id
+  or the `new:` name an assistant gave it, and the layer is published for it. Wear and dirt
+  can follow a layer's relief this way.
+- **Copies that share a texture.** Screws or cartridges whose UVs lie exactly on one another
+  are reported as sharing one texture, which is usually meant, and not as a UV error.
+- **Real size and grain direction.** `configure_texture_set` records what one scene unit
+  measures (`metres_per_unit`) and how you know it. `author_material` then builds wood, cloth
+  and brushed metal at real sizes, along the direction you name. Every board is cut from its
+  own place in the log, so no two match: **Offset per Part** in the inspector sets how far
+  apart. A board that its file format cut open along an edge is still one piece of wood.
+  `add_asset` `turn` turns the grain of a library material.
+- **Patterns as fine and as broad as the part needs.** Physical **Feature Size** stopped at
+  1/512 of a scene unit without saying so, about 2 mm on a prop modelled in metres, and a
+  mask's pattern at one unit. Half a millimetre of grain is now half a millimetre, and stains
+  on a truck can be metres wide. Files from earlier versions keep the sizes you saw.
+  `edit_stack` answers with the size each pattern has on the model, in texels too.
+- **Masks that do what they are told.** A mask reads only some of its fields: soft noise, for
+  example, ignores a pattern name and a projection. `edit_stack` refuses such a field and
+  names the mask source to use, and `describe_fields` topic `mask` lists them by source.
+  Topic `catalogs` gives each named pattern's levels, so an assistant can ask for a quarter
+  of the grain or its darkest tenth without trying values.
+- **Strokes that land where they are meant.** `paint_strokes` answers with the tagged parts its
+  strokes landed on. It says so when they lie where their layer does not show, as when a point
+  a little inside a sheet goes to its back.
+- **Work that goes on another day.** What an assistant painted stays open to it in a later
+  session. It used to count as yours from then on, so a new session could not move a stitch
+  line or remove its own strokes. Your own strokes on a layer, or a change to one of the
+  assistant's, still make that layer yours.
+- **What you painted or locked stays yours.** A lock on a folder now holds everything in it: an
+  assistant cannot change, reorder, remove or add a layer there. Nor can it hide, fade, mask,
+  filter or move a folder around your painted or locked layers, cover your painted mask with
+  one that replaces it, or take faces away from the part tag that masks them. Its undo,
+  Material Aging, the Material Director and the add-on actions it may run follow the same rule
+  as its edits. Paint on a layer or mask that an assistant made, with a brush or in pixels,
+  and it is yours from then on, and so is the picture of a decal you painted on.
+- **Work that stops halfway leaves no traces.** A bake that is refused puts your bake settings
+  back, and an action that fails after its first half undoes that half. An assistant's bake now
+  shows as a running bake, so **Stop After This Map** ends it, and the maps that are done keep
+  an undo step of their own. The geometry actions apply only the copies that Open Painter made,
+  never a mesh of your own.
+- **Physically based checks.** `measure_material` reports base color that is too dark or too
+  bright, dim bare metal, metallic that is neither metal nor not and flat roughness, each
+  with the share of the surface it covers and the masked top-level layers it lies under.
+  Metal under a thin film of grime or dust (0.7 to 0.9) is no finding. `run_action` with
+  the bake check returns its findings.
+- **A playbook for assistants.** `describe_fields` topic `workflow` tells a paired assistant
+  how to reach a production result: setup, bakes, materials, story, review and delivery.
+  `connection_status` says what to do next. The relay publishes tool titles, five prompts
+  and shorter instructions.
+- **Pictures an art director can judge.** `render_view` lights with a studio environment by
+  default, so metal and gloss show real reflections. CPU-evaluated sets render without
+  pale seams between UV islands. Shadows on hand-sized models have straight edges.
+  EEVEE and Cycles light the model alike: glossy wood no longer comes out pale in Cycles.
+  Resizing a deep stack to 4096 picks the CPU evaluator.
+  Choosing the CPU evaluator now frees the GPU memory the live one held; it used to keep it
+  until the file was opened again.
+- **See a mask on the model.** `render_view` can draw a finished channel, a baked map, a
+  layer's mask or a tag on the model itself (`on_model`), unlit, from any camera. `tag`
+  shows the faces a tag names. An assistant checks each tag and mask this way before it
+  builds on it. The picture shows no line along a UV seam, and faces in material slots the
+  set does not texture are dark glass, so they do not hide the set's own parts behind them.
+  `tag_parts` rules match object names by pattern and take part ranges.
+- **Edges that look worn.** The new **Worn Edges** generator breaks a coat off in torn flakes
+  of every size, leaves whole stretches of an edge alone and carries on across UV seams.
+  With occlusion baked it stays out of inner corners and gaps, where nothing can rub.
+  Contrast turns the same mask from chipped paint into the soft polish of hands. New edge
+  masks start on it. Like a triplanar pattern it follows the place in the scene, so moving
+  the model draws other chips. Edge Wear keeps its even line, which suits trim and machined
+  bevels.
+- **Edge maps that find every edge.** Rounded edges, chamfers and the rims of thin plates used
+  to bake faint or not at all, and an object turned in the scene baked wrong edges. All of
+  them now count like a sharp edge, so wear lands on the corners a hand would reach first.
+  Bake curvature again to get this on a model you baked before.
+- **Scratches that look like handling.** Two new patterns, **Fine Scratches** and **Drag
+  Scratches**, draw hairlines of differing length and depth, in crossing bundles or along one
+  way. Each line is drawn for the texels of the part it lies on. One thinner than a texel
+  fades instead of breaking into dashes, also where a layout gives some parts less texture.
+- **A retuned library.** All 50 materials and 16 effects use both. Paint chips to primer
+  before it chips to metal, coats are as thin as coats are, dirt stays in the recesses, and
+  scratches show in the gloss instead of as white sticks. On the five materials with old,
+  broken paint it now comes off in places with sound paint between them, crumbles at the rims
+  and lets rust bleed out, instead of in evenly spread spots. New controls: **Bare Metal** on
+  Worn Painted Metal and Military Painted Steel, **Crazing** on Old Enamel Metal, **Flaking**
+  on Rusting Painted Steel, Abandoned Machinery and Painted Concrete. Materials
+  already in a file keep their look until you update them; the edge smart masks and new
+  Material Aging finishes wear the same way.
+- **Stains on metal without a pale outline.** Oil, soot, tarnish and grime used to switch the
+  metal under them off by halves: at their soft edges steel turned into a pale grey that is
+  neither metal nor dirt. Six materials, six effects and the soil of Material Aging now lay
+  them on as films the metal shows through. Burnt Wood and Burned Painted Metal are as dark as
+  charcoal and no darker. Every library material now passes the checks for base color and
+  metallic that `measure_material` runs.
+- **Rust, oil, soot and water marks that sit in places.** These effects covered a model
+  evenly, like a camouflage print. Rust now eats through in a few places, crumbles around
+  them and starts in corners and on worn edges. Oil pools, runs down and tints what is
+  lighter than itself. Water marks no longer join up into a net, and rust streaks gather in
+  places and stay off faces that look up. An assistant now gets the parts of an effect that
+  read edges too.
+- **Occlusion without grain.** A 16-sample occlusion bake holds 17 greys, and every dirt and
+  rust mask turned them into salt and pepper. New texture sets bake with 32 samples, and
+  every bake loses its grain afterwards, within each UV island and without blurring corners.
+  A map you baked before keeps its grain until you bake it again.
+- **Material Director builds the library's materials.** Its copy of a library material let a
+  layer's second mask replace the first, where the library multiplies them. Both now read a
+  recipe with the same code.
+- **Lettering that reads.** An assistant's decals were always drawn for a 4K texture, so their
+  letters came out stair-stepped at 1K and 2K. They are now drawn for the texels under them, and
+  again when the set's resolution changes or an export is larger. When a decal's smallest
+  lettering is too few texels tall to read at the set's resolution, `edit_stack` says so and
+  names the resolution that would do.
+- **Exports of sets with an assistant's decal.** In a set where nothing but the decal depended on
+  the model's place, a change of resolution made the next export fail, and a moved model still
+  showed the label that its export no longer had. Such a decal now counts like one with an Empty.
+- **Lights reach the engine.** The Unreal Engine 5 and Unity Standard presets write an
+  emission map (`{set}_Emissive`, `{set}_Emission`) for a set in which a visible layer emits.
+  They wrote none before, so a prop's lights were lost on export.
+- **Bakes of models made of many meshes.** Every part of a texture set keeps its own
+  pixels. One part's margin no longer spills over the islands packed beside it, which left
+  dark, blotchy occlusion and curvature on the small parts of a tight atlas.
+- **Bakes of faces that share texels.** The back of a plate or the inside of a lock often
+  uses the same texels as the side in sight, and the face that came last in the mesh used to
+  win: a chest's lock plate came out black. The side in sight now does, in every map, and
+  Inspect Bake Setup reports such an overlap as settled.
+- **4K occlusion in less memory.** Taking the grain out of a map needs about a third of the
+  memory it did, with the same result to the last bit.
+- **Faster bakes on Auto.** A part too small to gain from the GPU bakes on the CPU. The
+  curvature maps of a 43-part model baked in 33 s instead of 59 s.
+- **GPU bakes on a Mac keep their memory low.** Cycles enlarges its working arrays when macOS
+  reports room for them, so the same bake took 2.3 GB one time and more than 6.5 GB another.
+  The add-on's bakes now always use the small arrays.
+- **Update Module no longer crashes Blender.** The update builds the folder anew, and the
+  message after it still read the name of the old one.
+- **A package that passes Blender's validation.** Since 0.16 the text of the network
+  permission was longer than Blender allows. Installing from a file never checked it.
+
 ## 0.19.0 — Material Workshop
 
 - Make [six new editable finishes](docs/workshop.md) using black lacquer, pebbled

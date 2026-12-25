@@ -23,7 +23,7 @@ keep the component-level fallback.
 | coverage-gated amount (cavity dirt, rust, drips) | `master_factor` | the generator's amount; the layer's opacity fades to none below the authored amount, so 0 = none |
 | depth of a groove layer | `master_factor` | 0 = flush, 1 = 0.1 height units below the surface |
 | coverage of several layers | `master_factor` | 0 = none, 1 = as authored |
-| Levels position / softness of an image mask | `master_factor` | position: 1 = the ramp at the bottom of the image range; softness: 1 = a hard edge |
+| Levels position / softness of a picture or pattern mask | `master_factor` | position: 1 = the ramp at the bottom of the field's range; softness: 1 = a hard edge |
 | multiplier: relief amplitude, detail amount, pattern scale, elevated-film span | a component of the folder's `master_scale` vector | × the authored value; 1 = as authored (soft 0–4, hard 0–32) |
 
 Computed controls store nothing: their getter reads the members and their setter writes
@@ -56,7 +56,7 @@ pattern more often, so its features get smaller.
 | Brush Grain Scale | × Brushed steel · UV scale (Color, Roughness, Height) | × authored |
 | Brush Relief | × Brushed steel · height amplitude (Height) | × authored |
 | Scratch Amount | Micro scratches · layer opacity | slider |
-| Scratch Density | × Micro scratches · mask 0 UV scale | × authored |
+| Scratch Density | × Micro scratches · mask 0 noise scale | × authored |
 | Scratch Depth | depth of Micro scratches · Height level (0 flush … 1 = 0.1 below) | 0–1 |
 | Anisotropy | texture set · anisotropy | slider |
 
@@ -66,7 +66,7 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Metal Roughness | Brushed substrate · Roughness value | slider |
 | Scratch Amount | Cross scratches · layer opacity | slider |
-| Edge Polish | Polished edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Polish | Polished edges · mask 0 (WORN_EDGES generator) amount | slider |
 | Handling Marks | Handling oils · layer opacity | slider |
 | Grime Amount | Recess grime · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 | Grime Color | Recess grime · Color colour | colour |
@@ -92,7 +92,7 @@ pattern more often, so its features get smaller.
 | Scratch Depth | depth of Deep scratches · Height level (0 flush … 1 = 0.1 below) | 0–1 |
 | Dent Amount | Impact dents · layer opacity | slider |
 | Dent Depth | depth of Impact dents · Height level (0 flush … 1 = 0.1 below) | 0–1 |
-| Edge Wear | Worn edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Wear | Worn edges · mask 0 (WORN_EDGES generator) amount | slider |
 
 ### Cast Iron
 
@@ -101,7 +101,7 @@ pattern more often, so its features get smaller.
 | Casting Roughness | Casting oxide skin · Roughness value | slider |
 | Casting Grain | × Casting oxide skin · detail amount (Color, Roughness) | × authored |
 | Surface Relief | × Casting oxide skin · height amplitude (Height) | × authored |
-| Oxide Coverage | 1 − Casting oxide skin · mask 0 (EDGE_WEAR generator, inverted) amount | 0–1 |
+| Oxide Coverage | 1 − Casting oxide skin · mask 0 (WORN_EDGES generator, inverted) amount | 0–1 |
 | Rust Speckling | Pinpoint oxidation · mask 0 (RUST generator) amount, opacity gated to none at 0 | 0–1 |
 | Cavity Deposits | Cavity deposits · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 
@@ -135,7 +135,7 @@ pattern more often, so its features get smaller.
 | Tarnish Amount | Brown tarnish · layer opacity | slider |
 | Scratch Amount | Handling scratches · layer opacity | slider |
 | Dark Oxidation | Dark recess oxidation · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
-| Edge Polish | Touched edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Polish | Touched edges · mask 0 (WORN_EDGES generator) amount | slider |
 | Tarnish Color | Brown tarnish · Color colour | colour |
 
 ### Antique Bronze
@@ -143,11 +143,11 @@ pattern more often, so its features get smaller.
 | Control | Binds | Kind |
 |---|---|---|
 | Bronze Roughness | Aged brown surface · Roughness value | slider |
-| Brown Aging | 1 − Aged brown surface · mask 0 (EDGE_WEAR generator, inverted) amount | 0–1 |
+| Brown Aging | Aged brown surface · layer opacity | slider |
 | Green Patina | Green cavity patina · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 | Patina Color | Green cavity patina · Color colour | colour |
 | Fine Scratches | Fine handling scratches · layer opacity | slider |
-| Polished High Points | Polished high points · mask 0 (EDGE_WEAR generator) amount | slider |
+| Polished High Points | Polished high points · mask 0 (WORN_EDGES generator) amount | slider |
 
 ### Oxidized Copper
 
@@ -166,7 +166,8 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Paint Color | Blue paint coat · Color colour | colour |
 | Paint Roughness | Blue paint coat · Roughness value | slider |
-| Chip Amount | Blue paint coat · mask 0 (CHIPS generator, inverted) amount | slider |
+| Chip Amount | Blue paint coat · mask 0 (WORN_EDGES generator, inverted) amount | slider |
+| Bare Metal | Primer · mask 0 (WORN_EDGES generator, inverted) amount | slider |
 | Scratch Amount | Scratched exposed steel · layer opacity | slider |
 | Dirt Amount | Recess dirt · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 | Rust Amount | Oxide beneath paint · mask 0 (RUST generator) amount, opacity gated to none at 0 | 0–1 |
@@ -177,7 +178,7 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Paint Color | Flaking yellow paint · Color colour | colour |
 | Paint Roughness | Flaking yellow paint · Roughness value | slider |
-| Paint Loss | position of the thresholds of Flaking yellow paint · mask 0, Old primer · mask 0 (1 = all lost) | 0–1 |
+| Paint Loss | position of the thresholds of Flaking yellow paint · mask 0, Old primer · mask 0, Rust stain · mask 0, Rust spots · mask 1 (1 = all lost) | 0–1 |
 | Paint Loss Contrast | softness of the thresholds of Flaking yellow paint · mask 0 (1 = hard edge) | 0–1 |
 | Scoring Amount | Deep scoring · layer opacity | slider |
 | Dust Amount | Trapped dust · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
@@ -188,7 +189,7 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Coat Color | Powder coat · Color colour | colour |
 | Coat Roughness | Powder coat · Roughness value | slider |
-| Edge Wear Amount | Powder coat · mask 0 (EDGE_WEAR generator, inverted) amount | slider |
+| Edge Wear Amount | Powder coat · mask 0 (WORN_EDGES generator, inverted) amount | slider |
 | Scratch Amount | Light coating scratches · layer opacity | slider |
 
 ### Military Painted Steel
@@ -197,8 +198,9 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Paint Color | Olive drab coating · Color colour | colour |
 | Paint Roughness | Olive drab coating · Roughness value | slider |
-| Paint Wear | Olive drab coating · mask 0 (CHIPS generator, inverted) amount | slider |
-| Rust Amount | Corrosion undercoat · mask 0 (RUST generator) amount, opacity gated to none at 0 | 0–1 |
+| Paint Wear | Olive drab coating · mask 0 (WORN_EDGES generator, inverted) amount | slider |
+| Bare Metal | Primer · mask 0 (WORN_EDGES generator, inverted) amount | slider |
+| Rust Amount | Corrosion undercoat · layer opacity | slider |
 | Scratches | Abrasion scoring · layer opacity | slider |
 | Mud | Cavity earth · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 | Dust | Settled dust · mask 0 (DUST generator) amount | slider |
@@ -209,8 +211,8 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Enamel Color | Crazed cream enamel · Color colour | colour |
 | Enamel Roughness | Crazed cream enamel · Roughness value | slider |
-| Paint Loss | Crazed cream enamel · mask 0 (CHIPS generator, inverted) amount | slider |
-| Enamel Grain | × Crazed cream enamel · detail amount (Color, Roughness) | × authored |
+| Paint Loss | Crazed cream enamel · mask 0 (WORN_EDGES generator, inverted) amount | slider |
+| Crazing | Fine crazing · layer opacity | slider |
 | Rust Amount | Rust at coating failures · mask 0 (RUST generator) amount, opacity gated to none at 0 | 0–1 |
 | Fading | Faded enamel islands · layer opacity | slider |
 | Surface Scratches | Hairline surface marks · layer opacity | slider |
@@ -220,11 +222,12 @@ pattern more often, so its features get smaller.
 | Control | Binds | Kind |
 |---|---|---|
 | Paint Color | Red paint coat · Color colour | colour |
-| Paint Wear | Red paint coat · mask 1 (CHIPS generator, inverted) amount | slider |
+| Paint Wear | Red paint coat · mask 1 (WORN_EDGES generator, inverted) amount | slider |
 | Deep Rust | Deep oxide · layer opacity | slider |
 | Fresh Rust | Active orange corrosion · mask 0 (RUST generator) amount, opacity gated to none at 0 | 0–1 |
 | Rust Runoff | Rust runoff · mask 0 (DRIPS generator) amount, opacity gated to none at 0 | 0–1 |
 | Recess Grime | Recess grime · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
+| Flaking | position of the thresholds of Red paint coat · mask 0, Rust stain · mask 0, Rust spots · mask 1 (1 = all lost) | 0–1 |
 
 ### Automotive Painted Metal
 
@@ -327,12 +330,13 @@ pattern more often, so its features get smaller.
 | Control | Binds | Kind |
 |---|---|---|
 | Paint Color | Peeling teal paint · Color colour | colour |
-| Paint Remaining | 1 − Peeling teal paint · mask 1 (CHIPS generator, inverted) amount | 0–1 |
+| Paint Remaining | 1 − Peeling teal paint · mask 1 (WORN_EDGES generator, inverted) amount | 0–1 |
 | Deep Corrosion | Deep corrosion · layer opacity | slider |
 | Fresh Rust | Orange corrosion blooms · mask 0 (RUST generator) amount, opacity gated to none at 0 | 0–1 |
 | Oil Leakage | Stale oil leakage · mask 0 (DRIPS generator) amount, opacity gated to none at 0 | 0–1 |
 | Grime | Dense cavity grime · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 | Dust | Settled dust · mask 0 (DUST generator) amount | slider |
+| Flaking | position of the thresholds of Peeling teal paint · mask 0, Rust stain · mask 0, Rust spots · mask 1 (1 = all lost) | 0–1 |
 
 ### Injection-Molded Plastic
 
@@ -352,7 +356,7 @@ pattern more often, so its features get smaller.
 | Plastic Color | Plastic body · Color colour | colour |
 | Plastic Roughness | Plastic body · Roughness value | slider |
 | Scratches | Stress-whitened abrasion · layer opacity | slider |
-| Edge Polish | Polished plastic edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Polish | Polished plastic edges · mask 0 (WORN_EDGES generator) amount | slider |
 | Fingerprints | Oily handling smears · layer opacity | slider |
 | Dirt | Accumulated dirt · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 
@@ -385,7 +389,7 @@ pattern more often, so its features get smaller.
 | Rubber Roughness | Rubber compound · Roughness value | slider |
 | Grain Amount | × Rubber compound · detail amount (Color, Roughness) | × authored |
 | Scoring | Rubber scoring · layer opacity | slider |
-| Edge Wear | Rubbed edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Wear | Rubbed edges · mask 0 (WORN_EDGES generator) amount | slider |
 | Embedded Dirt | Embedded cavity earth · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 
 ### Cracked Old Rubber
@@ -418,7 +422,7 @@ pattern more often, so its features get smaller.
 | Grain Relief | × Aged wood grain · height amplitude (Height) | × authored |
 | Dark Pores | Dark open pores · layer opacity | slider |
 | Scratches | Scuffed fiber bundles · layer opacity | slider |
-| Edge Polish | Polished edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Polish | Polished edges · mask 0 (WORN_EDGES generator) amount | slider |
 | Crevice Dirt | Crevice dirt · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 
 ### Painted Wood
@@ -427,7 +431,7 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Paint Color | Raised blue paint film · Color colour | colour |
 | Paint Roughness | Raised blue paint film · Roughness value | slider |
-| Paint Wear | Raised blue paint film · mask 0 (EDGE_WEAR generator, inverted) amount | slider |
+| Paint Wear | Raised blue paint film · mask 0 (WORN_EDGES generator, inverted) amount | slider |
 | Wood Grain | × Timber substrate · detail amount (Color, Roughness) | × authored |
 | Paint Scratches | Scored paint film · layer opacity | slider |
 | Crevice Dirt | Dark crevices · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
@@ -494,9 +498,10 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Paint Color | Raised wall paint · Color colour | colour |
 | Paint Roughness | Raised wall paint · Roughness value | slider |
-| Paint Wear | Raised wall paint · mask 0 (EDGE_WEAR generator, inverted) amount | slider |
+| Paint Wear | Raised wall paint · mask 0 (WORN_EDGES generator, inverted) amount | slider |
 | Concrete Pitting | Pitted cement · layer opacity | slider |
 | Recess Dirt | Dirt along recesses · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
+| Flaking | position of the thresholds of Raised wall paint · mask 1, Crumbled paint · mask 1 (1 = all lost) | 0–1 |
 
 ### Polished Marble
 
@@ -542,7 +547,7 @@ pattern more often, so its features get smaller.
 | Creases | Leather crease beds · layer opacity | slider |
 | Scratches | Soft surface scuffing · layer opacity | slider |
 | Dark Recesses | Dark recesses · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
-| Burnished Edges | Burnished edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Burnished Edges | Burnished edges · mask 0 (WORN_EDGES generator) amount | slider |
 
 ### Cracked Old Leather
 
@@ -554,7 +559,7 @@ pattern more often, so its features get smaller.
 | Crack Depth | depth of Recessed dry fissures · Height level (0 flush … 1 = 0.1 below) | 0–1 |
 | Fading | Faded grain crowns · layer opacity | slider |
 | Deep Stains | Deep stains · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
-| Edge Abrasion | Abraded hide edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Edge Abrasion | Abraded hide edges · mask 0 (WORN_EDGES generator) amount | slider |
 
 ### Denim Fabric
 
@@ -564,7 +569,7 @@ pattern more often, so its features get smaller.
 | Weave Scale | × Indigo twill relief · UV scale (Color, Roughness, Height); Pale yarn crowns · mask 0 UV scale; Faded weave ridges · mask 1 UV scale | × authored |
 | Weave Relief | × Indigo twill relief · height amplitude (Height) | × authored |
 | Visible Weft | Pale yarn crowns · layer opacity | slider |
-| Fading | Faded weave ridges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Fading | Faded weave ridges · mask 0 (WORN_EDGES generator) amount | slider |
 | Abrasion | Cotton abrasion · layer opacity | slider |
 | Dirt | Embedded dirt · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 
@@ -578,7 +583,7 @@ pattern more often, so its features get smaller.
 | Loose Fibers | Rough fiber crowns · layer opacity | slider |
 | Staining | Irregular stains · layer opacity | slider |
 | Fold Dirt | Dirt in folds · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
-| Fraying | Frayed edge fibers · mask 0 (EDGE_WEAR generator) amount | slider |
+| Fraying | Frayed edge fibers · mask 0 (WORN_EDGES generator) amount | slider |
 
 ### Sci-Fi Panel Surface
 
@@ -586,11 +591,11 @@ pattern more often, so its features get smaller.
 |---|---|---|
 | Panel Color | Raised panel coating · Color colour | colour |
 | Coating Roughness | Raised panel coating · Roughness value | slider |
-| Coating Wear | Raised panel coating · mask 0 (EDGE_WEAR generator, inverted) amount | slider |
+| Coating Wear | Raised panel coating · mask 0 (WORN_EDGES generator, inverted) amount | slider |
 | Repair Patch Color | Contrasting repair coating · Color colour | colour |
 | Repair Patch Amount | Contrasting repair coating · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 | Service Scratches | Service abrasion · layer opacity | slider |
-| Exposed Edges | Exposed panel edges · mask 0 (EDGE_WEAR generator) amount | slider |
+| Exposed Edges | Exposed panel edges · mask 0 (WORN_EDGES generator) amount | slider |
 | Recess Grime | Panel recess grime · mask 0 (CAVITY_DIRT generator) amount, opacity gated to none at 0 | 0–1 |
 
 ### Post-Apocalyptic Scrap Metal
@@ -598,7 +603,7 @@ pattern more often, so its features get smaller.
 | Control | Binds | Kind |
 |---|---|---|
 | Old Paint Color | Old yellow paint film · Color colour | colour |
-| Old Paint Remaining | 1 − Old yellow paint film · mask 0 (EDGE_WEAR generator, inverted) amount | 0–1 |
+| Old Paint Remaining | 1 − Old yellow paint film · mask 0 (WORN_EDGES generator, inverted) amount | 0–1 |
 | Repair Paint Color | Later blue repair film · Color colour | colour |
 | Deep Rust | Granular rust scales · layer opacity | slider |
 | Gouges | Abraded coating edges · layer opacity | slider |
@@ -616,7 +621,7 @@ gave no honest way to keep it.
 
 - R1 — "*X* / NOISE amount", "/ RUST amount", "/ SCRATCHES amount" on a layer whose mask is
   an image or a procedural, or that has no mask at all: bound to the layer's opacity
-  (0 none → 1 full). The catalog's scratches are `abrasion_mask_v2` image masks, not the
+  (0 none → 1 full). The catalog's scratches are Fine Scratches pattern masks, not the
   SCRATCHES generator; its rust films, tarnish, smudges, pores and cracks are image masks.
 - R2 — "/ CAVITY_DIRT amount", "/ RUST amount", "/ DRIPS amount": a coverage-gated amount
   (see *How a control binds*), since 0.12.2 including Worn Painted Metal's *Dirt Amount* and
@@ -633,6 +638,9 @@ gave no honest way to keep it.
   visible layer instead: Raw Industrial Steel (mill scale over rolled steel), Oxidized
   Copper (brown oxide over copper, renamed *Oxide Roughness*), Cast Iron (oxide skin over
   the casting: roughness, grain, relief), Antique Bronze (aged brown surface: roughness).
+- R7 — a sprayed coat is two coats since 0.20.0: *Chip Amount* / *Paint Wear* is what the paint
+  loses, *Bare Metal* what the primer loses. Both masks draw the same flakes, so primer shows as
+  a ring wherever the paint has lost more, and never when *Bare Metal* is the higher of the two.
 
 **Per material**
 
@@ -646,11 +654,11 @@ gave no honest way to keep it.
 | Raw Industrial Steel | Steel Roughness, Rolling Grain R6; Mill Scale Amount R1 (no mask); Scratch Amount R1; Scratch Depth R4; Flash Rust R2 |
 | Polished Chrome | Polish / Roughness → *Surface Roughness*; Hairline Scratches, Wipe Marks, Fingerprints R1; Scratch Depth R4; Fingerprint Scale R3 (procedural noise scale) |
 | Old Brass | Tarnish Amount, Scratch Amount R1; Dark Oxidation R2 |
-| Antique Bronze | Bronze Roughness R6; Brown Aging = 1 − the inverted edge-wear amount so more is browner; Green Patina R2; Fine Scratches R1 |
+| Antique Bronze | Bronze Roughness R6; Brown Aging R1 (the coat has no mask since 0.20.0; Polished High Points rubs through it); Green Patina R2; Fine Scratches R1 |
 | Oxidized Copper | Copper Roughness → *Oxide Roughness* R6; Brown Oxidation (no mask), Turquoise Patina (image mask) R1; Cavity Deposits, Rain Streaking R2 |
-| Military Painted Steel | Scratches R1; Rust Amount R2; Earth / Mud → *Mud* R2 (no slash labels) |
-| Old Enamel Metal | Crazing → *Enamel Grain* R5 (the enamel's own grain; there is no crazing layer, so the label says what it moves); Rust Amount R2; Fading, Surface Scratches R1 |
-| Rusting Painted Steel | Paint Wear binds the CHIPS mask (index 1, under the paint-loss image mask); Deep Rust R1 (no mask); Fresh Rust, Rust Runoff, Recess Grime R2 |
+| Military Painted Steel | Paint Wear, Bare Metal R7; Scratches, Rust Amount R1; Earth / Mud → *Mud* R2 (no slash labels) |
+| Old Enamel Metal | Crazing (the fine crazing layer, new in 0.20.0; earlier versions had *Enamel Grain*), Fading, Surface Scratches R1; Rust Amount R2 |
+| Rusting Painted Steel | Paint Wear binds the WORN_EDGES mask (index 1, under the paint-loss mask); *Flaking* added in 0.20.0; Deep Rust R1 (no mask); Fresh Rust, Rust Runoff, Recess Grime R2 |
 | Automotive Painted Metal | Orange Peel R5; Clearcoat Swirls, Fine Scratches R1; Scratch Depth R4 (the scratches cut into the clearcoat since 0.12.2) |
 | Burned Painted Metal | *Paint Remaining* not implementable: the paint has no chips mask; replaced by *Crater Amount* (coverage of the crater interiors and floors, 1 = authored). Blister Relief R4 (Levels span). Scorching → the scorched blister rims' opacity (no "Scorched paint" layer). Soot R2. |
 | Heavy Rust | Rust Coverage, Fresh Orange Rust R1; Flake Size → *Flake Scale* R3 (the flakes' image mask and detail; a larger scale means smaller flakes, so the label says scale); Deep Cavity Rust R2 |
@@ -660,7 +668,7 @@ gave no honest way to keep it.
 | Welded Steel | Weld Relief R4 (the weld pools' Levels span); Weld Pattern Scale R3 (pools and shoulders); Gold Heat Tint → *Heat Tint* (the tempered shoulders' opacity, the only tint layer); *Blue Heat Tint* omitted (no blue temper layer); Weld Soot R2 |
 | Heat-Treated Metal | the four temper amounts R1 (procedural gradient masks); Heat Pattern Scale is the compound × over the eight gradient masks' noise scale — the RNA minimum of 1 means it cannot go below the authored ×1 |
 | Greasy Machinery | Scratches, Oil Film, Dust in Grease R1; Grease Buildup R2; *Oil Drips* omitted (no drips layer) and *Grease Deposits* (the thick grease layer's opacity) added |
-| Abandoned Machinery | Deep Corrosion R1 (no mask); Fresh Rust, Oil Leakage, Grime R2 |
+| Abandoned Machinery | *Flaking* added in 0.20.0; Deep Corrosion R1 (no mask); Fresh Rust, Oil Leakage, Grime R2 |
 | Injection-Molded Plastic | Molding Grain R5; Grain Scale R3; Flow Variation, Micro Texture R1 |
 | Worn Hard Plastic | Scratches (stress-whitened abrasion), Fingerprints (oily handling smears) R1; Dirt R2 |
 | Soft-Touch Plastic | Surface Grain R5; Abrasion, Handling Oils R1 |
@@ -669,13 +677,13 @@ gave no honest way to keep it.
 | Cracked Old Rubber | Crack Scale scales the two `rubber_cracks_v2` masks (the base layer is polymer grain, not cracks); Crack Depth is the open cracks' depth; Dry Grain R5 (the aged rubber's grain; no "Fine dry grain" layer); Bleaching R1; Dust in Cracks R2 |
 | Fresh Oak | Grain Scale R3 (grain, vessel and fibre masks together); Pore Amount, Fine Fibers R1; Pore Depth R4 |
 | Old Worn Wood | Dark Pores, Scratches R1; *Dents* omitted (no dents layer); Crevice Dirt R2 |
-| Painted Wood | Paint Wear binds the paint film's inverted EDGE_WEAR mask (its chips); Wood Grain R5; Paint Scratches R1; Crevice Dirt R2 |
+| Painted Wood | Paint Wear binds the paint film's inverted WORN_EDGES mask (its chips); Wood Grain R5; Paint Scratches R1; Crevice Dirt R2 |
 | Weathered Outdoor Wood | Raised Fibers R1 (an image mask, not WORLD_NORMAL); Splitting R1; Split Depth R4; Moisture Streaks, Crevice Dirt R2 |
 | Burnt Wood | Wood Color → *Char Color* (the carbonized timber; no underlying timber layer); Charring → the charcoal fissures' opacity; Char Relief → the carbonized timber's relief; Heat Browning R1 |
 | Oiled Dark Wood | Pore Amount, Fingerprints, Finish Scratches R1 |
 | Rough Concrete | Aggregate Amount, Pore Amount (the air pockets) R1; Pore Depth R4; *Air Pockets* merged into Pore Amount (one layer) |
 | Old Dirty Concrete | Pores R1; *Cracks* and *Crack Depth* omitted (no cracks layer); *Mineral Grime* (embedded mineral grime opacity) added; Water Stains, Dirt R2 |
-| Painted Concrete | Paint Wear binds the paint's inverted EDGE_WEAR mask; Concrete Pitting R1; *Paint Cracks* omitted (no such layer); Recess Dirt R2 |
+| Painted Concrete | Paint Wear binds the paint's inverted WORN_EDGES mask; *Flaking* added in 0.20.0; Concrete Pitting R1; *Paint Cracks* omitted (no such layer); Recess Dirt R2 |
 | Polished Marble | Polish / Roughness → *Surface Roughness* (one direction, like every other roughness control); Vein Scale R3; Vein Detail R5; Warm Mineral Variation, Micro Scratches R1 |
 | Granite | Grain Scale R3; Feldspar, Mica, Quartz amounts R1 |
 | Weathered Stone | Erosion R1; Erosion Depth R4; Cavity Darkening, Moss Amount R2; Moisture Stains R1 (an image mask, not DRIPS) |
@@ -683,8 +691,8 @@ gave no honest way to keep it.
 | Cracked Old Leather | Cracking, Fading R1; Crack Depth R4; Deep Stains R2 |
 | Denim Fabric | Weave Scale R3; Visible Weft, Abrasion R1; Dirt R2 |
 | Canvas Fabric | Weave Scale R3; Fiber Roughness → *Loose Fibers* (it moves the fibre layer's opacity, not a roughness) and Staining R1; Fold Dirt R2 |
-| Sci-Fi Panel Surface | Coating Wear binds the coating's inverted EDGE_WEAR mask; Repair Patch Amount R2 (its mask is CAVITY_DIRT); Service Scratches R1; Recess Grime R2 |
-| Post-Apocalyptic Scrap Metal | Old Paint Remaining = 1 − the inverted EDGE_WEAR amount; Deep Rust R1 (image mask); Gouges R1; Oil Leakage, Cavity Grime R2 |
+| Sci-Fi Panel Surface | Coating Wear binds the coating's inverted WORN_EDGES mask; Repair Patch Amount R2 (its mask is CAVITY_DIRT); Service Scratches R1; Recess Grime R2 |
+| Post-Apocalyptic Scrap Metal | Old Paint Remaining = 1 − the inverted WORN_EDGES amount; no *Flaking* (a material has at most eight controls); Deep Rust R1 (image mask); Gouges R1; Oil Leakage, Cavity Grime R2 |
 
 Since 0.12.2 the three materials authored before the others changed too: Worn Painted Metal's
 *Dirt Amount* and *Rust Amount* and Heavy Chipped Paint's *Dust Amount* are coverage-gated
@@ -710,7 +718,7 @@ findings are recorded as they stand.
   steel completely; its grain and roughness never show, only its height.
 - Oxidized Copper: the brown oxide covers the copper sheet completely; bare copper shows
   only when the oxide's opacity drops, and renders pale under AgX.
-- Cast Iron: the oxide skin's inverted edge mask (amount 0.10) leaves the casting visible
+- Cast Iron: the oxide skin's inverted edge mask (amount 0.22, soft) leaves the casting visible
   on the bevels only; the pinpoint oxidation (dark rust) and cavity deposits are nearly
   invisible on the near-black skin.
 - Antique Bronze: the aged brown surface covers the casting except at edges.

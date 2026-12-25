@@ -113,6 +113,25 @@ ts.preview_backend = 'LIVE'
 ready(bpy.context.scene, ts)
 print('LIFECYCLE_EDGE undo during CPU job: PASS', flush=True)
 
+# --- The CPU evaluator is chosen to make room: the live session's textures go at once, and
+# choosing the live engine again draws the same result ------------------------------------
+def roughness(scene, ts):
+    shader_preview.flush(scene, ts)
+    return images.pixels(images.output(ts, 'ROUGHNESS').image).copy()
+
+
+scene = bpy.context.scene
+ts = find(scene, ts_id)
+drawn, held = roughness(scene, ts), runtime.device().memory()
+assert held['leased_bytes'] and cache.key_for(scene, ts) in shader_preview._sessions, held
+ts.preview_backend = 'CPU'
+assert cache.key_for(scene, ts) not in shader_preview._sessions
+assert not any(runtime.device().memory().values()), (held, runtime.device().memory())
+ts.preview_backend = 'LIVE'
+ready(scene, ts)
+np.testing.assert_array_equal(roughness(scene, ts), drawn)
+print('LIFECYCLE_EDGE CPU evaluator frees the live session: PASS', flush=True)
+
 # --- Scene copies: a full copy separates its material on repair; a linked copy
 # that shares object slots reports an explicit error and leaves the original alone.
 scene = bpy.context.scene

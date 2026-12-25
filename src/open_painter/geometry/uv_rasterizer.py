@@ -30,6 +30,25 @@ def tiles(uv, n, clip=None):
             yield (slice(y0, y1), slice(lo[0], hi[0])), inside, np.stack((w0, w1, w2), -1), x, y
 
 
+def draw(uv, values, out):
+    """Write ``values`` (T,), one per triangle of ``uv`` (T, 3, 2), where it lies in ``out`` (n, n).
+
+    Later triangles win, as in ``rasterize``, but no list of the texels is made: at 8192 one
+    takes gigabytes.
+    """
+    if not len(uv):
+        return
+    from ..native_bridge.lifecycle import cpu_library
+    lib = cpu_library()
+    if lib is not None and hasattr(lib, 'op_uv_raster_assign'):
+        from ..native_bridge.geometry import raster_assign
+        raster_assign(lib, uv, len(out), [(values, out)])
+        return
+    rows, cols, triangle, _ = rasterize(uv, len(out))
+    if len(rows):
+        out[rows, cols] = values[triangle]
+
+
 BLOCKS = (4, 8, 16, 32)
 EMPTY = (np.empty(0, np.int64), np.empty(0, np.int64), np.empty(0, np.int64), np.empty((0, 3), np.float32))
 

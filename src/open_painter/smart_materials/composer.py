@@ -17,7 +17,22 @@ from ..texture_engine.procedurals import ALIASES
 from ..texture_engine.procedurals import CATALOG as PROCEDURALS
 from ..utils.ids import new_id
 from . import generated_sources
-from .catalog import CATALOG, DIRT, DUST, OIL, PATINA, RUST, STEEL, layer, mask
+from .catalog import (
+    CATALOG,
+    DIRT,
+    DUST,
+    OIL,
+    PATINA,
+    STEEL,
+    chipped,
+    gathered,
+    layer,
+    mask,
+    patches,
+    recess,
+    rubbed,
+    scratched,
+)
 from .catalog import recipe as recipe_block
 
 
@@ -31,6 +46,7 @@ def _validate_projection(spec):
 
 MAP_REQUIREMENTS = {
     "EDGE_WEAR": {"CURVATURE"},
+    "WORN_EDGES": {"CURVATURE"},
     "CHIPS": {"CURVATURE"},
     "CAVITY_DIRT": {"AO"},
     "RUST": {"AO"},
@@ -52,53 +68,80 @@ MAP_REQUIREMENTS = {
 
 # Effects add one independently masked layer rather than a complete material.
 # Channel-only polish/scratches preserve the color and metalness below them.
+# Like the catalog they stay thin: height steps of a hundredth, faint marks, gathered areas.
 EFFECTS = {
-    "Rust": layer("Rust", RUST, .92, procedural="RUST_FLAKES", scale=31, detail=.8,
-                  height=.07, mask=mask("RUST", .4, 35)),
-    "Dirt": layer("Dirt", DIRT, .92, procedural="GRUNGE", scale=29, detail=.7,
-                  height=.024, mask=mask("CAVITY_DIRT", .45, 29)),
-    "Dust": layer("Dust", DUST, .97, procedural="FBM", scale=45, detail=.45,
-                  height=.009, mask=mask("DUST", .4, 45)),
-    "Edge Wear": layer("Edge Wear", STEEL, .36, 1, procedural="BRUSHED", scale=100,
-                       detail=.12, height=-.024, mask=mask("EDGE_WEAR", .36, 65)),
-    "Chipping": layer("Chipping", STEEL, .51, 1, procedural="PITS", scale=48,
-                      detail=.18, height=-.065, mask=mask("CHIPS", .38, 41)),
-    "Scratches": {
-        **layer("Scratches", STEEL, .52, height_value=.48,
-                mask=mask("NOISE", generated_source={"id": "abrasion_mask_v2"},
-                          black=.035, white=.62, projection="TRIPLANAR")),
-        "channels": ("ROUGHNESS", "HEIGHT"),
-    },
-    "Grease": layer("Grease", OIL, .21, procedural="GRUNGE", scale=17, detail=.6,
-                    height=.032, mask=mask("CAVITY_DIRT", .48, 23)),
-    "Water Stains": layer("Water Stains", (.13, .11, .068), .56,
-                          procedural="STREAKS", scale=23, detail=.6,
-                          mask=mask("DRIPS", .35, 23)),
-    "Edge Polish": {
-        **layer("Edge Polish", STEEL, .16, mask=mask("EDGE_WEAR", .3, 85)),
-        "channels": ("ROUGHNESS",),
-    },
-    "Oil": layer("Oil", (.075, .055, .026), .11, procedural="FBM", scale=9,
-                 detail=.35, mask=mask("NOISE", .28, 9)),
-    "Fingerprints": {
-        **layer("Fingerprints", (.3, .3, .3), .34, opacity=.45,
-                mask=mask("NOISE", procedural="FINGERPRINTS", scale=3)),
-        "channels": ("ROUGHNESS",),
-    },
-    "Copper Patina": layer("Copper Patina", PATINA, .87, procedural="OXIDATION_SPOTS",
-                           scale=35, detail=.75, height=.036,
-                           mask=mask("CAVITY_DIRT", .43, 35)),
-    "Soot": layer("Soot", (.018, .018, .017), .98, procedural="GRUNGE", scale=15,
-                  detail=.55, mask=mask("NOISE", .38, 12)),
-    "Wet Surface": {
-        **layer("Wet Surface", (.2, .2, .2), .09, procedural="FBM", scale=8,
-                detail=.12, mask=mask("NOISE", .5, 8)),
-        "channels": ("ROUGHNESS",),
-    },
-    "Rust Streaks": layer("Rust Streaks", (.22, .051, .015), .81, procedural="STREAKS",
-                          scale=27, detail=.7, mask=mask("DRIPS", .38, 27)),
-    "Moss": layer("Moss", (.057, .11, .019), .95, procedural="FIBERS", scale=68,
-                  detail=.75, height=.052, mask=mask("CAVITY_DIRT", .35, 39)),
+    # Rust eats through in a few places, crumbles into spots around them, and starts in corners and
+    # on worn edges. Spread evenly over a part it is a camouflage print.
+    "Rust": layer("Rust", (.155, .050, .016), .90, projection="TRIPLANAR", height_range=(.501, .512),
+                  fields={"BASE_COLOR": ("GRUNGE_MEDIUM", 11, 1.6), "ROUGHNESS": ("GRUNGE_FINE", 26, .3),
+                          "HEIGHT": ("GRUNGE_FINE", 30, 1)},
+                  mask=patches(2.6, .49, .62), mask_effects=(
+                      recess(.20, 14, contrast=1.2, operation="ADD"),
+                      patches(14, .515, .555),
+                      patches(2.6, .625, .637, operation="ADD", seed_step=0),
+                      chipped(.30, 24, operation="ADD", optional=True))),
+    # Films leave the metallic channel to what they lie on (see FILM in the catalog).
+    "Dirt": layer("Dirt", DIRT, .92, projection="TRIPLANAR", height_value=.503,
+                  channels=("BASE_COLOR", "ROUGHNESS", "HEIGHT"),
+                  fields={"BASE_COLOR": ("GRUNGE_FINE", 24, .7), "ROUGHNESS": ("GRUNGE_FINE", 24, .2)},
+                  mask=recess(.45, 29, contrast=2)),
+    "Dust": layer("Dust", DUST, .97, projection="TRIPLANAR", opacity=.75, height_value=.502,
+                  fields={"BASE_COLOR": ("GRUNGE_FINE", 30, .35)},
+                  mask=mask("DUST", .4, 45), mask_effects=(patches(8, .25, .60),)),
+    "Edge Wear": layer("Edge Wear", (.52, .51, .50), .48, 1, projection="TRIPLANAR", height_value=.494,
+                       fields={"BASE_COLOR": ("GRUNGE_MEDIUM", 21, .45), "ROUGHNESS": ("GRUNGE_MEDIUM", 17, .5)},
+                       mask=chipped(.26, 65)),
+    "Chipping": layer("Chipping", (.52, .51, .50), .52, 1, projection="TRIPLANAR", height_value=.488,
+                      fields={"BASE_COLOR": ("GRUNGE_MEDIUM", 21, .45), "ROUGHNESS": ("GRUNGE_MEDIUM", 17, .5)},
+                      mask=chipped(.24, 34, edge_size=2)),
+    "Scratches": layer("Scratches", STEEL, .74, height_value=.488, channels=("ROUGHNESS", "HEIGHT"),
+                       mask=scratched(12, white=.55), mask_effects=(gathered(),)),
+    "Grease": layer("Grease", OIL, .21, projection="TRIPLANAR", opacity=.9, height_value=.505,
+                    channels=("BASE_COLOR", "ROUGHNESS", "HEIGHT"),
+                    fields={"BASE_COLOR": ("GRUNGE_FINE", 24, .6), "ROUGHNESS": ("CLOUD", 9, .6)},
+                    mask=recess(.48, 23, contrast=1.8)),
+    # Dried water leaves its rim: the same field twice, cut sharply outside and fading inwards.
+    # Only where water stood, or the rims join up into a net over the whole part.
+    "Water Stains": layer("Water Stains", (.30, .28, .24), .66, projection="TRIPLANAR", opacity=.5,
+                          channels=("BASE_COLOR", "ROUGHNESS"),
+                          fields={"BASE_COLOR": ("GRUNGE_FINE", 20, .5), "ROUGHNESS": ("GRUNGE_FINE", 20, .3)},
+                          mask=patches(4, .480, .492, procedural="FBM"), mask_effects=(
+                              patches(4, .488, .54, procedural="FBM", invert=True, strength=.8, seed_step=0),
+                              patches(2, .50, .62, procedural="CLOUD"),
+                              patches(16, .25, .55, strength=.7))),
+    "Edge Polish": layer("Edge Polish", STEEL, .16, channels=("ROUGHNESS",), opacity=.8,
+                         mask=rubbed(.48, 26)),
+    # Oil tints what is lighter and smooths what is rougher than itself, and leaves black paint as it
+    # is: pooled in corners, run down from them, and smeared here and there. Mixed in as a color,
+    # its thin rim would turn yellow to olive.
+    "Oil": layer("Oil", (.17, .085, .030), .16, channels=("BASE_COLOR", "ROUGHNESS"), blend_mode="DARKEN", opacity=.9,
+                 mask=patches(3, .53, .70), mask_effects=(
+                     recess(.25, 14, contrast=1.2, operation="ADD"),
+                     mask("DRIPS", .52, 14, operation="ADD"),
+                     patches(9, .25, .55, strength=.7))),
+    "Fingerprints": layer("Fingerprints", (.3, .3, .3), .34, channels=("ROUGHNESS",), opacity=.45,
+                          mask=mask("NOISE", procedural="FINGERPRINTS", scale=6)),
+    "Copper Patina": layer("Copper Patina", PATINA, .87, projection="TRIPLANAR", height_range=(.501, .510),
+                           fields={"BASE_COLOR": ("GRUNGE_MEDIUM", 14, .9), "ROUGHNESS": ("GRUNGE_FINE", 24, .2),
+                                   "HEIGHT": ("GRUNGE_FINE", 28, 1)},
+                           mask=recess(.43, 35, contrast=2), mask_effects=(patches(8, .28, .50),)),
+    "Soot": layer("Soot", (.018, .018, .017), .98, channels=("BASE_COLOR", "ROUGHNESS"), opacity=.9,
+                  mask=patches(2.2, .40, .70, procedural="FBM"),
+                  mask_effects=(patches(14, .20, .62, strength=.55),)),
+    "Wet Surface": layer("Wet Surface", (.2, .2, .2), .09, channels=("ROUGHNESS",),
+                         mask=patches(4, .44, .54, procedural="FBM")),
+    "Rust Streaks": layer("Rust Streaks", (.16, .047, .017), .84, projection="TRIPLANAR", opacity=.8,
+                          channels=("BASE_COLOR", "ROUGHNESS"),
+                          fields={"BASE_COLOR": ("GRUNGE_FINE", 22, .8)},
+                          # Below what rusts, not all along the part: evenly spaced streaks are a barcode.
+                          mask=mask("DRIPS", .66, 27), mask_effects=(
+                              patches(4, .38, .60),
+                              # Water runs down walls. On a face that looks up the streaks lie as stripes.
+                              mask("WORLD_NORMAL", .5, 24, contrast=2, noise_strength=0,
+                                   invert=True, optional=True))),
+    "Moss": layer("Moss", (.060, .105, .022), .96, projection="TRIPLANAR", height_range=(.504, .530),
+                  fields={"BASE_COLOR": ("GRUNGE_FINE", 26, 1.2), "HEIGHT": ("GRUNGE_FINE", 40, 1)},
+                  mask=recess(.55, 20, contrast=3), mask_effects=(patches(7, .34, .46),)),
     # Damaged Variable Bevel, engine independent: the Cycles-only Bevel and AO
     # shader nodes are replaced by the baked Bevel Mask (edge amount), Bevel
     # Normal (rounded shading) and AO maps, so EEVEE, Cycles and export agree.
@@ -169,11 +212,20 @@ def validate(data):
             raise ValueError("Unknown texture procedural: " + source)
         if "generated_source" in spec:
             generated_sources.validate(spec["generated_source"])
+        for channel, pattern in spec.get("channel_procedurals", {}).items():
+            named = pattern.get("id", "")
+            if channel not in {"BASE_COLOR", "ROUGHNESS", "HEIGHT"} or ALIASES.get(named, named) not in PROCEDURALS:
+                raise ValueError("Unknown recipe channel pattern: " + f"{channel} {named}")
+            for key, lo, hi in (("scale", .01, 512), ("detail", 0, 2)):
+                value = pattern.get(key, lo)
+                if not math.isfinite(value) or not lo <= value <= hi:
+                    raise ValueError("Invalid recipe channel pattern parameter: " + key)
         if "height_range" in spec:
             limits = spec["height_range"]
             if (len(limits) != 2 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in limits)
                     or limits[0] >= limits[1] or "height_value" in spec
-                    or not (spec.get("procedural") or spec.get("generated_source"))):
+                    or not (spec.get("procedural") or spec.get("generated_source")
+                            or "HEIGHT" in spec.get("channel_procedurals", {}))):
                 raise ValueError("Height range needs an increasing 0–1 range and a surface source.")
         selected = set(spec.get("channels", ("BASE_COLOR", "ROUGHNESS", "METALLIC", "HEIGHT")))
         allowed = {"BASE_COLOR", "ROUGHNESS", "METALLIC", "HEIGHT"}
@@ -200,7 +252,7 @@ def validate(data):
                 value = settings[key]
                 if not math.isfinite(value) or not lo <= value <= hi:
                     raise ValueError("Invalid recipe mask parameter: " + key)
-            for key, lo, hi in (("contrast", .01, 20), ("noise_strength", 0, 1),
+            for key, lo, hi in (("contrast", .01, 20), ("noise_strength", 0, 1), ("edge_size", 0, 3),
                                 ("black", 0, 1), ("white", 0, 1), ("strength", 0, 1)):
                 value = settings.get(key, {"contrast": 3, "white": 1, "strength": 1}.get(key, 0))
                 if not math.isfinite(value) or not lo <= value <= hi:
@@ -212,6 +264,9 @@ def validate(data):
             if "seed" in settings and (type(settings["seed"]) is not int
                                        or not 0 <= settings["seed"] <= 0x7fffffff):
                 raise ValueError("Recipe mask seed must be a nonnegative 32-bit integer.")
+            step = settings.get("seed_step", 0)
+            if type(step) is not int or not -256 <= step <= 256:
+                raise ValueError("Recipe mask seed step must be a small integer.")
             if "uv_scale" in settings:
                 scale = settings["uv_scale"]
                 if len(scale) != 2 or any(not math.isfinite(v) or not .001 <= v <= 512 for v in scale):
@@ -239,8 +294,37 @@ def preflight(ts, data, name):
         raise MissingMeshMaps(name, missing)
 
 
+# One stride per layer and per mask: a mask that steps by one takes the seed of the first mask of
+# the layer above, by minus one that of the layer below.
+SEED_STRIDE = 104729
+
+
 def _seed(name, number, seed):
-    return (crc32(name.encode("utf8")) + number * 104729 + int(seed)) & 0x7fffffff
+    return (crc32(name.encode("utf8")) + number * SEED_STRIDE + int(seed)) & 0x7fffffff
+
+
+def mask_fields(settings, index, seed):
+    """The mask properties a recipe's mask number ``index`` stands for, in a layer seeded ``seed``.
+
+    Every builder of recipe layers reads this, so a material is the same however it is inserted."""
+    kind = settings["kind"]
+    step = settings.get("seed_step", index)
+    return {
+        "operation": settings.get("operation", "NORMAL" if index == 0 else "MULTIPLY"),
+        "amount": settings["amount"],
+        "noise_scale": settings["scale"],
+        "noise_strength": settings.get("noise_strength", .35),
+        "contrast": settings.get("contrast", 1.25 if kind in {
+            "EDGE_WEAR", "CHIPS", "DUST", "WORLD_NORMAL"} else 3),
+        "seed": settings.get("seed", (seed + step * SEED_STRIDE) & 0x7fffffff),
+        "invert": settings.get("invert", False),
+        "black": settings.get("black", 0),
+        "white": settings.get("white", 1),
+        "strength": settings.get("strength", 1),
+        "edge_size": settings.get("edge_size", 1),
+        "projection": settings.get("projection", "UV"),
+        "triplanar_hardness": settings.get("triplanar_hardness", 4),
+    }
 
 
 def _baked_image(ts, kind):
@@ -262,7 +346,7 @@ def mask_available(ts, settings):
 MODULES = {
     "Damage": {**recipe_block("Modules", "Scratches, edge wear, cavity dirt and rust in one updatable folder",
                               EFFECTS["Scratches"], EFFECTS["Edge Wear"], EFFECTS["Dirt"], EFFECTS["Rust"]),
-               "version": 1},
+               "version": 2},
 }
 
 CATALOG_NAMESPACE = UUID("6d1c3d2e-7d5a-4f3a-9b0e-2f0e9a8b5c11")
@@ -387,7 +471,7 @@ def _fill(ts, spec, parent_id, seed):
             # These remain ordinary editable channel procedural properties.
             channel_field = spec.get("channel_procedurals", {}).get(prop.channel)
             if channel_field:
-                prop.procedural = channel_field["id"]
+                prop.procedural = ALIASES.get(channel_field["id"], channel_field["id"])
                 prop.procedural_scale = channel_field.get("scale", spec["scale"])
                 prop.procedural_detail = channel_field.get("detail", spec["detail"])
             if prop.channel == "HEIGHT" and "height_range" in spec:
@@ -402,24 +486,13 @@ def _fill(ts, spec, parent_id, seed):
             continue  # Declared optional: the effect degrades gracefully without this map.
         effect = item.masks.add()
         effect.id, effect.name, effect.source = new_id(), settings["kind"].replace("_", " ").title(), "GENERATOR"
-        effect.projection = settings.get("projection", "UV")
-        effect.triplanar_hardness = settings.get("triplanar_hardness", 4)
         if settings.get("baked"):
             effect.source = "BAKED"
             effect.map_type = settings["kind"]
         else:
             effect.generator = settings["kind"]
-        effect.operation = settings.get("operation", "NORMAL" if index == 0 else "MULTIPLY")
-        effect.amount = settings["amount"]
-        effect.noise_scale = settings["scale"]
-        effect.noise_strength = settings.get("noise_strength", .35)
-        effect.contrast = settings.get("contrast", 1.25 if settings["kind"] in {
-            "EDGE_WEAR", "CHIPS", "DUST", "WORLD_NORMAL"} else 3)
-        effect.seed = settings.get("seed", (seed + index * 104729) & 0x7fffffff)
-        effect.invert = settings.get("invert", False)
-        effect.black = settings.get("black", 0)
-        effect.white = settings.get("white", 1)
-        effect.strength = settings.get("strength", 1)
+        for field, value in mask_fields(settings, index, seed).items():
+            setattr(effect, field, value)
         if settings.get("procedural"):
             effect.source = "PROCEDURAL"
             effect.procedural = ALIASES.get(settings["procedural"], settings["procedural"])

@@ -30,6 +30,7 @@ class Registry(unittest.TestCase):
     def test_filenames_follow_the_engine_conventions(self):
         self.assertEqual(targets.filename(targets.get('UNREAL'), 'Hull Plates', 'BaseColor', 'png'), 'T_Hull_Plates_BC.png')
         self.assertEqual(targets.filename(targets.get('UNREAL'), 'Hull', 'ORM', 'png', suffix='_v2'), 'T_Hull_ORM_v2.png')
+        self.assertEqual(targets.filename(targets.get('UNREAL'), 'Hull', 'Emissive', 'png'), 'T_Hull_E.png')
         self.assertEqual(targets.filename(targets.get('GODOT'), 'Hull', 'BaseColorOpacity', 'png'), 'Hull_albedo.png')
         self.assertEqual(targets.filename(targets.get('UNITY_HDRP'), 'Hull', 'MaskMap', 'tif'), 'Hull_MaskMap.tif')
 
@@ -49,6 +50,9 @@ class Registry(unittest.TestCase):
         self.assertEqual(info['normal_map']['green'], 'down (-Y)')
         self.assertEqual(info['files'][0]['color_space'], 'sRGB')
         self.assertEqual(info['files'][1]['compression'], 'BC5')
+        lit = targets.manifest(targets.get('UNREAL'), SimpleNamespace(name='Hull'), [('Emissive', Path('T_Hull_E.png'))])
+        self.assertEqual(lit['files'], [{'path': 'T_Hull_E.png', 'map': 'Emissive', 'color_space': 'sRGB',
+                                         'compression': 'BC1'}])
 
     def test_conventions_are_involutions(self):
         # DirectX green flip and smoothness inversion round-trip within 8-bit rounding.

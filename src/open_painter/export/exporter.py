@@ -48,10 +48,45 @@ def set_filename(ts, channel, extension, prefix='', suffix='', naming=None):
     return result
 
 
-def definitions_for(settings):
-    return (custom.outputs(settings) if settings.preset == "CUSTOM"
-            else {"BLENDER": blender, "UNREAL": unreal, "UNITY": unity, 'GODOT': godot,
-                  'GLTF': gltf, 'UNITY_URP': unity_urp, 'UNITY_HDRP': unity_hdrp}[settings.preset].outputs())
+PRESETS = {"BLENDER": blender, "UNREAL": unreal, "UNITY": unity, "GODOT": godot, "GLTF": gltf,
+           "UNITY_URP": unity_urp, "UNITY_HDRP": unity_hdrp}
+# The emission map of the presets that list none. They write it for a set that emits: the
+# lights of a prop are part of what an engine is given.
+EMISSIVE = {"UNREAL": ("Emissive", "EMISSION"), "UNITY": ("Emission", "EMISSION")}
+
+
+def emits(ts):
+    """Whether a layer that the stack shows writes emission."""
+    by_id = {layer.id: layer for layer in ts.layers}
+
+    def shown(layer):
+        seen = set()
+        while layer is not None and layer.id not in seen:
+            if not layer.visible:
+                return False
+            seen.add(layer.id)
+            layer = by_id.get(layer.parent_id)
+        return True
+
+    return any(
+        prop.channel == "EMISSION" and prop.enabled and shown(layer)
+        for layer in ts.layers if layer.type != "FOLDER"
+        for prop in layer.channels
+    )
+
+
+def definitions(preset, settings, ts=None):
+    """The maps a preset writes for a set: (label, a channel or the channels packed in RGBA)."""
+    if preset == "CUSTOM":
+        return custom.outputs(settings)
+    found = list(PRESETS[preset].outputs())
+    if preset in EMISSIVE and ts is not None and emits(ts):
+        found.append(EMISSIVE[preset])
+    return found
+
+
+def definitions_for(settings, ts=None):
+    return definitions(settings.preset, settings, ts)
 
 
 @dataclass
@@ -76,7 +111,7 @@ def destinations_for(ts, settings, naming=None, directory=None):
     directory = Path(directory)
     extension = "png" if settings.file_format == "PNG" else "tif"
     return [directory / set_filename(ts, key, extension, settings.prefix, settings.suffix, naming)
-            for key, _ in definitions_for(settings)]
+            for key, _ in definitions_for(settings, ts)]
 
 
 class _Channels:
@@ -190,7 +225,7 @@ def generate(context, ts, settings, naming=None, directory=None):
     transaction) moves the staged files into place once every map of the request exists.
     """
     destinations = destinations_for(ts, settings, naming, directory)
-    definitions = definitions_for(settings)
+    definitions = definitions_for(settings, ts)
     from ..painting.paint_session import detect
 
     detect(context.scene, force=True)

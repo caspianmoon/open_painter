@@ -118,7 +118,7 @@ in the desert yellows and chalks.
 
 ## From state to layers
 
-`aging/document.py` builds recipe version 2. Layers remain editable and run from
+`aging/document.py` builds recipe version 3. Layers remain editable and run from
 substrate through conversion, primer, paint and topcoat to corrosion and deposits.
 
 - **Coating failure:** a continuous Weathering Front field separates broad damage
@@ -126,14 +126,16 @@ substrate through conversion, primer, paint and topcoat to corrosion and deposit
   so existing damage grows instead of changing position. Paint, primer and
   conversion share the seed and coordinates, with deeper coats failing inside the
   upper coat's damage. Under-film corrosion narrows the surviving primer transition.
-  Curvature adds localized edge chips. Paint has separate subtle pigment, roughness
+  Worn Edges adds chips of uneven depth along the edges and leaves stretches of
+  them whole. Paint has separate subtle pigment, roughness
   and orange-peel microtexture; its broad weathering field does not drive height.
 - **Corrosion:** coverage is confined to exposed substrate. Pigment variation uses
   a different spatial scale from Corrosion Grain's pits and granules. Roughness and
   shallow height use the grain; broad color patches do not distort the surface.
   Rust, copper oxide and other substrate-specific colors remain distinct.
-- **Cracks and scratches:** finite branched fissures and tapered abrasion replace
-  complete cellular crack networks and repeated image scratches. Paint scratches
+- **Cracks and scratches:** finite branched fissures and long crossing hairlines,
+  most of them faint, replace complete cellular crack networks and repeated image
+  scratches. Paint scratches
   are restricted to surviving paint. Handling polish changes coated surfaces'
   roughness without exposing metallic color through intact paint.
 - **Deposits and runoff:** salt is sparse granular residue. Dirt and biological
@@ -152,9 +154,10 @@ individual channel and mask scales. These fields have no repeated image tiles,
 but very fine detail still needs adequate texture resolution.
 
 **Existing projects:** saved version-1 folders keep `aging/document_v1.py` for live
-updates and retain artist edits. The panel offers **Rebuild with New Procedurals**
-to opt in. Like the existing Rebuild command, this replaces the aging folder and
-its internal edits. New aging folders use version 2 automatically. This recipe
+updates and version-2 folders keep their own recipe, and both retain artist edits.
+The panel offers **Rebuild with New Procedurals** to opt in. Like the existing
+Rebuild command, this replaces the aging folder and its internal edits. New aging
+folders use version 3 automatically. This recipe
 revision is independent of the add-on's release version.
 
 ## Nondestructive

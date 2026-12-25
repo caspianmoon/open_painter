@@ -40,7 +40,7 @@ Two kinds of binding:
   save and duplication work on the members alone.
 """
 import re
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass, field as dataclass_field, replace
 from uuid import UUID, uuid5
 from ..core.layer_store import project_of as _project_of
 
@@ -130,11 +130,18 @@ def coverage_amount(label, layer, mask=0, description=""):
 
 
 def levels_center(label, *targets, description=""):
-    """Where an image mask's thresholds sit: 1 − the centre of the first mask; the other masks
-    (sharing the image) move by the same amount, so a primer ring keeps following its chips."""
+    """Where the thresholds of a picture or pattern mask sit: 1 − the centre of the first mask; the
+    others, which read the same field, move by the same amount, so a primer ring, stains and
+    crumbs keep following the chips."""
     return Control(label, kind="factor", mode="levels_center",
                    members=tuple(Member(layer, "black", mask=mask, part="levels") for layer, mask in targets),
                    description=description)
+
+
+def flaking(*targets):
+    """How far a coat has come off in places (``catalog.flaked``), with what surrounds the places."""
+    return levels_center("Flaking", *targets,
+                         description="How much of the paint has come off in places; stains and crumbs follow")
 
 
 def levels_width(label, layer, mask=0, description=""):
@@ -226,7 +233,10 @@ def pattern_scale(label, recipe, layers=(), masks=(), description=""):
     return Control(label, kind="multiplier", mode="scale", members=tuple(members), description=description)
 
 
-def _paint_controls(coat, chips_mask_layer=None, scratches=None, dirt=None, rust=None, coat_mask=0):
+BARE_METAL = "How far the chips go through the primer to the metal; primer shows where the paint has lost more"
+
+
+def _paint_controls(coat, chips_mask_layer=None, scratches=None, dirt=None, rust=None, coat_mask=0, primer=None):
     """The common painted-metal vocabulary: colour and roughness of the coat, then the wear amounts."""
     result = [
         color("Paint Color", coat, "Base colour of the paint coat"),
@@ -235,6 +245,8 @@ def _paint_controls(coat, chips_mask_layer=None, scratches=None, dirt=None, rust
     if chips_mask_layer:
         result.append(amount("Chip Amount", chips_mask_layer, mask=coat_mask,
                              description="Amount of the chips mask that exposes what lies under the paint"))
+    if primer:
+        result.append(amount("Bare Metal", primer, description=BARE_METAL))
     if scratches:
         result.append(opacity("Scratch Amount", scratches, "Opacity of the scratched-steel layer"))
     if dirt:
@@ -326,10 +338,9 @@ CONTROLS = {
         color("Tarnish Color", "Brown tarnish"),
     ],
     "Antique Bronze": [
-        # The aged brown surface covers the casting except at edges: its roughness is the visible one.
+        # The aged brown surface covers the casting: its roughness is the visible one.
         roughness("Bronze Roughness", "Aged brown surface"),
-        inverted("Brown Aging", "Aged brown surface",
-                 description="How much of the bronze keeps its brown aged surface (the inverted edge mask)"),
+        opacity("Brown Aging", "Aged brown surface"),
         coverage_amount("Green Patina", "Green cavity patina"),
         color("Patina Color", "Green cavity patina"),
         opacity("Fine Scratches", "Fine handling scratches"),
@@ -347,12 +358,12 @@ CONTROLS = {
     # ---- Painted and coated metals ----
     "Worn Painted Metal": _paint_controls("Blue paint coat", chips_mask_layer="Blue paint coat",
                                           scratches="Scratched exposed steel", dirt="Recess dirt",
-                                          rust="Oxide beneath paint"),
+                                          rust="Oxide beneath paint", primer="Primer"),
     "Heavy Chipped Paint": [
         color("Paint Color", "Flaking yellow paint"),
         roughness("Paint Roughness", "Flaking yellow paint"),
-        levels_center("Paint Loss", ("Flaking yellow paint", 0), ("Old primer", 0),
-                      description="How much of the paint has flaked away; the primer ring follows the chips"),
+        levels_center("Paint Loss", ("Flaking yellow paint", 0), ("Old primer", 0), ("Rust stain", 0), ("Rust spots", 1),
+                      description="How much of the paint has flaked away; primer ring, stains and spots follow"),
         levels_width("Paint Loss Contrast", "Flaking yellow paint", 0,
                      description="How hard the chip edges are: soft flaking at 0, a crisp break at 1"),
         opacity("Scoring Amount", "Deep scoring"),
@@ -367,8 +378,9 @@ CONTROLS = {
     "Military Painted Steel": [
         color("Paint Color", "Olive drab coating"),
         roughness("Paint Roughness", "Olive drab coating"),
-        amount("Paint Wear", "Olive drab coating", description="Amount of the chips that expose the steel"),
-        coverage_amount("Rust Amount", "Corrosion undercoat"),
+        amount("Paint Wear", "Olive drab coating", description="Amount of the chips that break the paint"),
+        amount("Bare Metal", "Primer", description=BARE_METAL),
+        opacity("Rust Amount", "Corrosion undercoat"),
         opacity("Scratches", "Abrasion scoring"),
         coverage_amount("Mud", "Cavity earth"),
         amount("Dust", "Settled dust"),
@@ -377,7 +389,7 @@ CONTROLS = {
         color("Enamel Color", "Crazed cream enamel"),
         roughness("Enamel Roughness", "Crazed cream enamel"),
         amount("Paint Loss", "Crazed cream enamel", description="Amount of the chips that break the enamel"),
-        detail("Enamel Grain", "Old Enamel Metal", "Crazed cream enamel"),
+        opacity("Crazing", "Fine crazing"),
         coverage_amount("Rust Amount", "Rust at coating failures"),
         opacity("Fading", "Faded enamel islands"),
         opacity("Surface Scratches", "Hairline surface marks"),
@@ -389,6 +401,7 @@ CONTROLS = {
         coverage_amount("Fresh Rust", "Active orange corrosion"),
         coverage_amount("Rust Runoff", "Rust runoff"),
         coverage_amount("Recess Grime", "Recess grime"),
+        flaking(("Red paint coat", 0), ("Rust stain", 0), ("Rust spots", 1)),
     ],
     "Automotive Painted Metal": [
         color("Paint Color", "Deep red base coat"),
@@ -476,6 +489,7 @@ CONTROLS = {
         coverage_amount("Oil Leakage", "Stale oil leakage"),
         coverage_amount("Grime", "Dense cavity grime"),
         amount("Dust", "Settled dust"),
+        flaking(("Peeling teal paint", 0), ("Rust stain", 0), ("Rust spots", 1)),
     ],
     # ---- Plastic and rubber ----
     "Injection-Molded Plastic": [
@@ -601,6 +615,7 @@ CONTROLS = {
         amount("Paint Wear", "Raised wall paint", description="Amount of the edge wear that breaks the paint"),
         opacity("Concrete Pitting", "Pitted cement"),
         coverage_amount("Recess Dirt", "Dirt along recesses"),
+        flaking(("Raised wall paint", 1), ("Crumbled paint", 1)),
     ],
     "Polished Marble": [
         color("Marble Color", "Marble body"),
@@ -692,19 +707,26 @@ CONTROLS = {
 }
 
 
-def slots(controls):
-    """Family vector component of every computed control, in authoring order."""
+# Controls that an earlier version computed and that are a plain field today. Their component stays
+# empty, so that a key or driver of an older file goes on moving the slider it was made for.
+FORMER = {"Antique Bronze": {"Brown Aging": "factor"}, "Military Painted Steel": {"Rust Amount": "factor"}}
+
+
+def slots(controls, former=None):
+    """Family vector component of every computed control, in authoring order (see ``FORMER``)."""
     result, counters = {}, {family: 0 for family in FAMILIES}
     for control in controls:
-        if control.computed:
-            result[control.label] = counters[control.kind]
-            counters[control.kind] += 1
+        kind = control.kind if control.computed else (former or {}).get(control.label)
+        if kind:
+            if control.computed:
+                result[control.label] = counters[kind]
+            counters[kind] += 1
     if any(count > SLOTS for count in counters.values()):
         raise ValueError("A recipe authors more computed controls than the family vectors hold")
     return result
 
 
-_SLOTS = {name: slots(controls) for name, controls in CONTROLS.items()}
+_SLOTS = {name: slots(controls, FORMER.get(name)) for name, controls in CONTROLS.items()}
 
 
 def catalog_name(folder):
@@ -712,12 +734,39 @@ def catalog_name(folder):
     return name_of(folder) if folder is not None and folder.type == "FOLDER" else ""
 
 
-def available(folder):
-    """The authored controls of this folder's recipe, or [] (an ordinary folder has none)."""
+def _authored(folder):
+    """Every control of this folder's recipe, or [] (an ordinary folder has none)."""
     if getattr(folder, 'master_controls', ''):
         from .portable import profile
         return profile(folder)[1]
     return list(CONTROLS.get(catalog_name(folder), ()))
+
+
+def _places(folder):
+    """``slots`` of this folder's recipe: the same place for a slider in every version."""
+    if getattr(folder, 'master_controls', ''):
+        return slots(_authored(folder))
+    return _SLOTS.get(catalog_name(folder), {})
+
+
+def available(folder):
+    """The controls this folder offers: its recipe's, without those of layers it never had.
+
+    A folder keeps the layers of the version that built it until the artist updates it, while
+    the controls are today's. A computed control reads its first member and moves the rest along:
+    it stays without the layers that a later version put around that one. A layer the artist
+    deleted keeps its control, which says so.
+    """
+    controls = _authored(folder)
+    if getattr(folder, 'master_controls', '') or not (built := _base_layers(folder) if controls else {}):
+        return controls
+    result = []
+    for control in controls:
+        had = [member for member in control.members if _plain_id(folder, member.layer) in built]
+        if control.layer and _plain_id(folder, control.layer) not in built or had[:1] != list(control.members[:1]):
+            continue
+        result.append(control if len(had) == len(control.members) else replace(control, members=tuple(had)))
+    return result
 
 
 def has_controls(folder):
@@ -829,6 +878,9 @@ def resolve(ts, folder, control):
             if owner is None:
                 binding.reason = reason
                 return binding
+            if member.mask >= 0 and member.field in {"scale", "noise_scale"}:
+                # A mask that is a pattern today may have been an image when this folder was built.
+                member = replace(member, field="scale" if owner.source == "FILL" else "noise_scale")
             if not hasattr(owner, member.field):
                 binding.reason = f"{member.field} is not a property of {member.layer}"
                 return binding
@@ -843,7 +895,7 @@ def resolve(ts, folder, control):
             binding.reason = f"'{control.label}' has nothing to scale: its authored values are zero"
             return binding
         binding.owner, binding.field = folder, FAMILIES[control.kind]
-        binding.index = slots(available(folder))[control.label]
+        binding.index = _places(folder)[control.label]
         return binding
     owner, layer, reason = _owner(ts, folder, control.layer, control.channel, control.mask, control.effect)
     if owner is None:
@@ -985,6 +1037,13 @@ def set_master_values(folder, family, values):
     if ts is None:
         return
     current = master_values(folder, family)
+    # Blender clamps the whole vector to the slider's range before it arrives. A member edited
+    # past that range reads above it, so its component comes back clamped though nobody moved
+    # it: compared with the value it read, it would be written down to the range's end.
+    prop = folder.bl_rna.properties[FAMILIES[family]]
     for binding in bindings(ts, folder):
-        if binding.control.kind == family and binding.ok and abs(values[binding.index] - current[binding.index]) > 1e-9:
+        if binding.control.kind != family or not binding.ok:
+            continue
+        shown = min(max(current[binding.index], prop.hard_min), prop.hard_max)
+        if abs(values[binding.index] - shown) > 1e-9:
             write(binding, float(values[binding.index]))

@@ -27,7 +27,9 @@ development on loopback works without a subscription.
   sets the session may edit, and hands scene writes to an undoable main-thread Blender
   operator. Errors returned over the network exclude Blender exception details.
 - Work that takes longer than 45 seconds answers with `status: Running`. The client
-  follows it with `job_status`, which returns the progress and then the result.
+  follows it with `job_status`, which returns the progress and then the result. A result
+  that was read gives way to the next request, so `job_status` never answers a request
+  with a job older than it.
 - A picture is an MCP image block. A device can send a large reply only while a request
   of its own client is waiting for one.
 - The relay holds only transient routing state in one process. Keep one worker and
@@ -38,6 +40,8 @@ development on loopback works without a subscription.
 `src/open_painter/studio/contract.py` defines every tool once. The relay serves a copy,
 `mcp_server/tools.json`, and reads it at start. After changing the contract, write the
 copy again and restart the relay. `test_mcp.py` fails when the two differ.
+The same command writes `mcp_server/prompts.json`, the first messages the add-on's panel
+offers, which the relay publishes as MCP prompts.
 
 ```sh
 .venv/bin/python mcp_server/stage.py --schema

@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests/integration"))
 import open_painter
 from open_painter.core import layer_stack as stack, texture_set_manager as sets
+from open_painter.smart_materials.catalog import CATALOG
 from open_painter.ui import library_categories as categories, native, selection, shelf_library
 from ui_layout_recorder import Recorder
 
@@ -76,7 +77,7 @@ def run(context):
     folder = stack.active(ts)
     assert folder.type == "FOLDER" and folder.name == "Worn Painted Metal" and folder.module_id
     assert selection.resolve(context).kind == "MATERIAL"
-    assert len(ts.layers) == len(before) + 6
+    assert len(ts.layers) == len(before) + 1 + len(CATALOG["Worn Painted Metal"]["layers"])
     # The application is one operator call with the UNDO option: one undo step by construction
     # (native_ui.py undoes a real shelf click in a window; background Blender keeps no undo stack).
     print("ASSETS material adds one group: PASS", flush=True)

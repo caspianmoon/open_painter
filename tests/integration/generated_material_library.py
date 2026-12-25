@@ -51,9 +51,9 @@ report = {"authored_resolution": 512, "assets": [], "checks": {}}
 original_catalog = json.loads((ROOT / "tests/fixtures/catalog_v025.json").read_text())
 assert len(CATALOG) == 50 and CATALOG.keys() == original_catalog.keys(), "Keep all fifty material identities"
 assert all(recipe["layers"] for recipe in CATALOG.values())
-assert all(any(settings.get("generated_source") for spec in recipe["layers"]
-               for settings in (spec, *composer.masks_for(spec)))
-           for recipe in CATALOG.values()), "Every existing catalog material needs a suitable generated source"
+assert all(any(settings.get(key) for spec in recipe["layers"] for settings in (spec, *composer.masks_for(spec))
+               for key in ("generated_source", "procedural", "channel_procedurals"))
+           for recipe in CATALOG.values()), "Every catalog material needs a surface picture or a pattern"
 catalog_sources = set()
 for recipe in CATALOG.values():
     composer.validate(recipe)
@@ -66,7 +66,7 @@ assert catalog_sources <= generated_sources.SOURCE_IDS
 report["catalog_source_ids"] = sorted(catalog_sources)
 report["retained_library_source_ids"] = sorted(generated_sources.SOURCE_IDS - catalog_sources)
 report["generated_materials"] = len(CATALOG)
-report["checks"]["all_fifty_existing_materials_use_generated_sources"] = "PASS"
+report["checks"]["all_fifty_materials_have_a_surface_source"] = "PASS"
 
 # Failure after source loading must retain the user's existing image and layer,
 # while removing a source that was allocated only for the failed composition.

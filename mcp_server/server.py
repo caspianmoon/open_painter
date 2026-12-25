@@ -27,6 +27,7 @@ HOST = DOMAIN or f"127.0.0.1:{PORT}"
 ORIGIN = ("https://" if DOMAIN else "http://") + HOST
 HERE = Path(__file__).resolve().parent
 TOOLS = json.loads((HERE / "tools.json").read_text())
+PROMPTS = json.loads((HERE / "prompts.json").read_text())
 POLL_TIMEOUT = 12
 REPLY_TIMEOUT = 70
 MAX_REQUEST = 256 * 1024
@@ -38,30 +39,30 @@ IMAGE_TYPES = ("image/jpeg", "image/png")
 ACCOUNT = "https://openpainter.dev/account/mcp"
 VERIFY = "https://openpainter.dev/api/v1/billing/mcp/verify"
 UNAVAILABLE = "Unable to verify MCP access. No request was sent to Blender. Try again shortly."
+# The first 500 characters stand on their own: some clients show a model no more than that.
 server = Server(
     "Open Painter",
+    version="0.20.0",
     website_url=ORIGIN,
     instructions=(
-        "All work runs in the artist's connected Blender. Never ask the artist to paste their pairing token into "
-        "chat. Call connection_status first. If requires_activation, show the artist the full "
-        "activation_url and code, wait for them to approve it in their account, then retry "
-        "connection_status. Never approve a session for them. Report the returned local file locations.\n"
-        "To texture a model, author its material on the mesh and its UVs: inspect_scene, create_texture_set (work "
-        "at 1024), list_parts, then tag_parts to name what each part is made of. Use bake_maps for AO, CURVATURE, "
-        "POSITION and WORLD_NORMAL so wear, dirt and runoff follow the shape. Read describe_fields topics "
-        "'operations', 'mask' and 'catalogs', then build layers with edit_stack: one folder per material, masked "
-        "by its tag, with base, variation, wear and dirt layers. search_library and author_material insert "
-        "ready-made smart materials. Use add_decal for lettering and signs and paint_strokes for hand-placed "
-        "marks. Check connection_status for the local add-on version and supported tools first. With 0.18+ "
-        "use paint_paths and edit_path for repeated details, weather_relief for worn raised edges and "
-        "contact shadows, aging_timeline to plan AGE masks and measure_material to check each folder's "
-        "contribution. Check render_view from several sides and close up before export_textures.\n"
-        "Long work returns status Running: call job_status until it finishes, and do not repeat the request. "
-        "create_texture makes a flat repeating swatch, which is not how to texture a model; for swatches start "
-        "from list_materials, keep the seed for revisions and preview before creating. Use only presets the paired add-on "
-        'lists. With 0.19+ pass a short recipe such as {"preset":"pebble_hide","resolution":1024} '
-        "to preview_texture or create_texture. For custom layers try pores, crazing, mineral_bloom, tool_marks and rim_wear for detail. "
-        "For convincing materials use a close preview to check the physical scale of the grain and relief."
+        "Open Painter textures 3D models in the artist's own Blender: layers, masks, smart materials, mesh "
+        "bakes, renders and game-engine exports. Every tool runs there, and every result is an editable "
+        "layer stack. Call connection_status first, then describe_fields with topic workflow: it is the "
+        "playbook for a result a AAA studio would ship, and it matches the paired add-on's version.\n"
+        "Never ask the artist to paste their pairing token into chat. If connection_status answers "
+        "requires_activation, show the artist the full activation_url and code, wait until they approve it "
+        "in their account, then call connection_status again. Never approve a session for them.\n"
+        "On a model: inspect_scene, create_texture_set, list_parts and tag_parts to name what each part is "
+        "made of, bake_maps (AO, CURVATURE, POSITION, WORLD_NORMAL), then one folder per tag with a MESH mask "
+        "and a library smart material inside it: search_library, then edit_stack add_asset with its master "
+        "controls. Add wear, dirt, decals, strokes and relief on your own layers. Look at render_view from "
+        "several sides and close up, run measure_material and fix what its checks find before "
+        "export_textures. Say plainly what is still weak.\n"
+        "Long work answers with status Running: call job_status until it finishes and do not repeat the "
+        "request. undo_change takes back your last change to the layers. connection_status lists the tools "
+        "and the add-on version the paired Blender supports: add_asset and master controls need 0.20 or newer. "
+        "create_texture makes a flat repeating swatch, which is not how to texture a model. Report the "
+        "local file locations the tools return."
     ),
 )
 
@@ -186,6 +187,7 @@ async def list_tools():
     return [
         types.Tool(
             name=name,
+            title=spec["title"],
             description=spec["description"],
             inputSchema=spec["inputSchema"],
             annotations=types.ToolAnnotations(
@@ -196,6 +198,29 @@ async def list_tools():
         )
         for name, spec in TOOLS.items()
     ]
+
+
+@server.list_prompts()
+async def list_prompts():
+    return [
+        types.Prompt(name=row["name"], title=row["title"], description=row["text"][:160])
+        for row in PROMPTS
+    ]
+
+
+@server.get_prompt()
+async def get_prompt(name, arguments):
+    row = next((item for item in PROMPTS if item["name"] == name), None)
+    if row is None:
+        raise ValueError(f"No prompt named {name}")
+    return types.GetPromptResult(
+        description=row["title"],
+        messages=[
+            types.PromptMessage(
+                role="user", content=types.TextContent(type="text", text=row["text"])
+            )
+        ],
+    )
 
 
 def content(answer):

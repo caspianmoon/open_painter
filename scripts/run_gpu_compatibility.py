@@ -78,7 +78,8 @@ def main():
             case_env['OP_ENGINE_PIXEL_PUBLISH'] = '1'
         # Every Blender launch goes through the memory guard, one at a time.
         command = [sys.executable, str(ROOT / 'scripts/run_guarded.py'), '--cap-gb', str(args.cap_gb),
-                   '--start-gb', '3', '--wait-seconds', '120', '--', args.blender, '--background', '--factory-startup']
+                   '--start-gb', '3', '--wait-seconds', '120', '--timeout-seconds', '600', '--',
+                   args.blender, '--background', '--factory-startup']
         if args.backend:
             command += ['--gpu-backend', args.backend]
         command += ['--python-exit-code', '1']
@@ -112,12 +113,7 @@ def main():
         print(f'Running {name}', flush=True)
         start = perf_counter()
         with (folder / 'run.log').open('w') as log:
-            try:
-                completed = subprocess.run(command, cwd=ROOT, env=case_env, stdout=log,
-                                           stderr=subprocess.STDOUT, timeout=600)
-                code = completed.returncode
-            except subprocess.TimeoutExpired:
-                code = 'timeout'
+            code = subprocess.run(command, cwd=ROOT, env=case_env, stdout=log, stderr=subprocess.STDOUT).returncode
         row = dict(name=name, status='PASS' if code == 0 else 'FAIL', returncode=code,
                    seconds=round(perf_counter() - start, 2),
                    scope='simulated API contracts' if script is None else

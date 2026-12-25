@@ -4,6 +4,7 @@ Metal permits 16 fragment samplers; Blender's viewport also needs its own inputs
 This estimate reserves four slots. It is a proposal guard, not a GPU compiler or
 a guarantee for arbitrary pre-existing materials and renderer configurations.
 """
+from ..constants import EDGE_GENERATORS, SURFACE_GENERATORS
 
 LIMIT = 12
 ANALYTIC = frozenset({"SOLID", "GRADIENT", "LINEAR_GRADIENT", "RADIAL_GRADIENT",
@@ -93,18 +94,19 @@ def estimate(value):
             elif source == "BAKED":
                 maps.add(mask["map_type"])
             elif source == "GENERATOR":
-                if (mask["generator"] in {"EDGE_WEAR", "CHIPS"} and mask["edge_source"] == "BAKED"
+                edges = mask["generator"] in EDGE_GENERATORS
+                if mask["generator"] in SURFACE_GENERATORS or (edges and mask["edge_source"] == "BAKED"
                         and not mask.get("detail_height_anchor") and not mask.get("detail_normal_anchor")):
                     # shader_graph.generator resolves the complete baked-edge
                     # source (all curvature reaches, AO and noise) to one leaf.
                     inputs += 1
                     continue
-                if mask["edge_source"] == "LIVE" and mask["generator"] in {"EDGE_WEAR", "CHIPS"}:
+                if edges and mask["edge_source"] == "LIVE":
                     inputs += 1
                     maps.add("AO")  # Optional when absent; reserve conservatively.
                 else:
                     maps.update(required_maps(mask["generator"]))
-                    if mask["generator"] in {"EDGE_WEAR", "CHIPS"}:
+                    if edges:
                         maps.update({"AO", "CURVATURE_THIN", "CURVATURE_WIDE", "CURVATURE_XWIDE"})
                 # Legacy generator noise is a separately cached texture input.
                 inputs += 1

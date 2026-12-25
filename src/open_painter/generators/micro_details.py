@@ -12,7 +12,7 @@ import numpy as np
 from ..texture_engine.filters import gaussian_blur, _gradient
 
 RELIEF = frozenset({'RELIEF_WEAR', 'RELIEF_CAVITY', 'RELIEF_AO'})
-KINDS = RELIEF | frozenset({'EDGE_WEAR', 'CHIPS', 'DIRT', 'CAVITY_DIRT', 'RUST', 'DRIPS'})
+KINDS = RELIEF | frozenset({'EDGE_WEAR', 'WORN_EDGES', 'CHIPS', 'DIRT', 'CAVITY_DIRT', 'RUST', 'DRIPS'})
 HEIGHT_GAIN, NORMAL_GAIN = 8.0, 2.5
 
 

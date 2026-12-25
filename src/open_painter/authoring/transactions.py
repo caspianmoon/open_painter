@@ -56,16 +56,23 @@ def discard_new(before):
 
 
 def available(ts):
+    """Refuse while the artist is in the middle of something that a change to ``ts`` would disturb."""
     import bpy
     import threading
     if threading.current_thread() is not threading.main_thread():
         raise AuthoringError("Material changes must run on Blender's main thread")
-    from ..baking.jobs import OP_OT_edge_map_refresh
     if bpy.context.mode not in {"OBJECT", "PAINT_TEXTURE"}:
         raise AuthoringError("Finish the current edit before applying Material Director changes")
     if any(ref.object and ref.object.mode == "EDIT" for ref in ts.assignments):
         raise AuthoringError("Leave Edit Mode before applying material changes")
-    if OP_OT_edge_map_refresh.running:
+    idle()
+
+
+def idle():
+    """Refuse while a bake, a stroke or a drag of the artist's is under way."""
+    import bpy
+    from ..baking.jobs import OP_OT_bake_queue, OP_OT_edge_map_refresh
+    if OP_OT_edge_map_refresh.running or OP_OT_bake_queue.running_set_id:
         raise AuthoringError("Wait for the current mesh-map bake to finish")
     for wm in bpy.data.window_managers:
         for window in wm.windows:
@@ -74,7 +81,9 @@ def available(ts):
                     raise AuthoringError("Finish the active stroke, drag or bake before applying")
 
 
-def apply(ts, proposal, *, operation_id, expected_digest, scope="", objects=None, images=None, correspondences=None, fault=None):
+def apply(ts, proposal, *, operation_id, expected_digest, scope="", objects=None, images=None, correspondences=None, fault=None,
+          budget=True, own=()):
+    """``own`` are painted layers and masks that the caller made and may therefore change."""
     proposal = schema.validate(proposal)
     payload_hash = hashlib.sha256(json.dumps(proposal, sort_keys=True).encode()).hexdigest()
     for receipt in history(ts):
@@ -88,7 +97,8 @@ def apply(ts, proposal, *, operation_id, expected_digest, scope="", objects=None
     key = (ts.id_data.as_pointer(), ts.id)
     if key in _writers:
         raise AuthoringError("Another material change is being applied")
-    compiled = commands.compile_proposal(ts, proposal, operation_id, scope=scope, objects=objects, images=images, correspondences=correspondences)
+    compiled = commands.compile_proposal(ts, proposal, operation_id, scope=scope, objects=objects, images=images,
+                                         correspondences=correspondences, budget=budget, own=own)
     before = compiled["before"]
     old_active = ts.layers[ts.active_layer].id if 0 <= ts.active_layer < len(ts.layers) else ""
     old_history = ts.director_history
@@ -107,7 +117,7 @@ def apply(ts, proposal, *, operation_id, expected_digest, scope="", objects=None
                     fault("applied")
                 actual = document.snapshot(ts)
                 commands.validate_document(ts, before, actual)
-                commands.validate_scope(ts, before, actual, scope)
+                commands.validate_scope(ts, before, actual, scope, own=own)
                 commands.surfaces.validate_patches(before, actual, compiled.get("patch_constraints", []))
                 receipt = dict(version=1, id=operation_id, hash=payload_hash, timestamp=time.time(),
                                summary=proposal["summary"], before=document.encode(before),
@@ -155,7 +165,7 @@ def undo(ts, *, _single=False):
     # The merge lists pre-AI items first: an artist layer added or moved since
     # would silently change position, so follow the current order instead.
     document.keep_order(desired, current, receipt["before"])
-    commands.validate_scope(ts, current, desired, "")
+    commands.validate_scope(ts, current, desired, "", undo=True)
     commands.validate_document(ts, current, desired)
     old_history = ts.director_history
     with authoring_batch(ts):

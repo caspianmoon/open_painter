@@ -2760,7 +2760,7 @@ class Graph(Math):
 
     def generator(self, mask, layer=None):
         kind = 'NOISE' if mask.source == 'NOISE' else mask.generator
-        if kind == 'RUNOFF' and layer is not None:
+        if kind in {'RUNOFF', 'WORN_EDGES'} and layer is not None:
             return self._mask_source_boundary(layer, mask)
         if (kind in {'EDGE_WEAR', 'CHIPS'} and mask.edge_source == 'BAKED' and layer is not None
                 and not mask.detail_height_anchor and not mask.detail_normal_anchor):
@@ -2896,6 +2896,7 @@ class Graph(Math):
                                                ['drips', *self._owner_key(mask)[1:]]).color)[0]
 
     def _mask_source_boundary(self, layer, mask, rehydrate=None):
+        from .dependencies import reads_place
         def identity():
             if mask.source == 'SCENE':
                 return ('scene-field-gutters-v1', self._scene_identity(mask.influence))
@@ -2913,7 +2914,7 @@ class Graph(Math):
                         mask.tiling, mask.triplanar_hardness, metric_identity(mask),
                         self._geometry_stamp(mask.projection == 'TRIPLANAR' or enabled(mask)))
             return ('mask-source', values(mask, excluded={'black', 'white', 'invert', 'strength', 'operation', 'enabled'}),
-                    self._geometry_stamp(mask.projection == 'TRIPLANAR' or mask.source == 'SCENE'),
+                    self._geometry_stamp(reads_place(mask) or mask.source == 'SCENE'),
                     tuple((m.kind, image_key(m.image)) for m in self.ts.baked_maps))
         def factory(signature):
             from .snapshots import capture
@@ -2995,7 +2996,7 @@ class Graph(Math):
         Traverse authoring inputs rather than the texture-set serial: unrelated
         channels and masks beyond a published stage cannot invalidate this leaf.
         """
-        from .dependencies import map_dependencies
+        from .dependencies import map_dependencies, reads_place
         from .anchors import consumed_channels
         from .operation_contracts import surface
         owners, keys = [], []
@@ -3024,7 +3025,7 @@ class Graph(Math):
             required = map_dependencies(mask)
             stamp += (('maps', tuple((m.kind, image_key(m.image)) for m in self.ts.baked_maps
                                     if required is None or m.kind in required)),)
-            if mask.projection == 'TRIPLANAR':
+            if reads_place(mask):
                 stamp += (('geometry', self._geometry_stamp(True)),)
             if mask.source == 'REFERENCE' and not mask.reference_anchor:
                 target = next((l for l in self.ts.layers if l.id == mask.reference_layer), None)

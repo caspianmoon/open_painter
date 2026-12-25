@@ -1,5 +1,6 @@
 {
   "connection_status": {
+    "title": "Check the connection",
     "description": "Check whether the paired Blender is connected, what it allows and any running job.",
     "inputSchema": {
       "type": "object",
@@ -11,6 +12,7 @@
     "destructive": false
   },
   "list_materials": {
+    "title": "List Workshop materials",
     "description": "List the local swatch materials and complete artist recipes. In 0.19+ pass just a preset key and overrides to preview_texture or create_texture.",
     "inputSchema": {
       "type": "object",
@@ -22,6 +24,7 @@
     "destructive": false
   },
   "simulate_aging": {
+    "title": "Simulate aging",
     "description": "Simulate a swatch material's age locally. Returns numerical condition and wear.",
     "inputSchema": {
       "type": "object",
@@ -424,6 +427,7 @@
     "destructive": false
   },
   "preview_texture": {
+    "title": "Preview a swatch",
     "description": "Show a 256 px swatch in the artist's local Blender workshop. No pixels leave Blender.",
     "inputSchema": {
       "type": "object",
@@ -826,6 +830,7 @@
     "destructive": false
   },
   "create_texture": {
+    "title": "Create a swatch material",
     "description": "Create a local seamless swatch: PBR PNGs, ORM, 16-bit height and an editable .openpaintmaterial. This does not follow a mesh. To texture a model, use create_texture_set, bake_maps and edit_stack.",
     "inputSchema": {
       "type": "object",
@@ -1233,10 +1238,35 @@
     "destructive": false
   },
   "inspect_scene": {
-    "description": "List the scene's meshes, sizes, UV maps and material slots, plus every texture set with its assignments, baked maps and layer count.",
+    "title": "Inspect the scene",
+    "description": "List the meshes the artist's scene shows, with size, place, UV maps and material slots, its collections, and every texture set with its assignments, baked maps and layer count. A game file often keeps the same asset several times in one place, each in a collection: the mesh to texture, lower levels of detail, a high-poly model to bake from and collision hulls, with all but the first hidden. Hidden meshes are counted per collection and listed on request.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "collection": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "List only this collection's meshes, hidden or not"
+        },
+        "hidden": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also list the meshes the scene hides"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400,
+          "default": 200
+        }
+      },
       "required": [],
       "additionalProperties": false
     },
@@ -1244,7 +1274,8 @@
     "destructive": false
   },
   "create_texture_set": {
-    "description": "Create a texture set on UV-unwrapped meshes and make it the edited set. The meshes' existing materials stay in the file.",
+    "title": "Create a texture set",
+    "description": "Create a texture set on meshes and make it the edited set. A mesh needs a UV map: pass unwrap true to give one to meshes that have none. The meshes' existing materials stay in the file.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1288,6 +1319,16 @@
           },
           "minItems": 1,
           "maxItems": 64
+        },
+        "unwrap": {
+          "type": "boolean",
+          "default": false,
+          "description": "Give each listed mesh that has no UV map an automatic one: along its marked seams if it has any, otherwise by face angle. Existing UV maps never change. Tell the artist: automatic UVs are fine for a look, and hand-made ones pack better for a shipped asset."
+        },
+        "show": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show a listed mesh that the artist's scene hides, with its collection. A hidden mesh cannot be textured: Blender keeps nothing about it current."
         }
       },
       "required": [
@@ -1300,7 +1341,8 @@
     "destructive": false
   },
   "configure_texture_set": {
-    "description": "Choose the edited texture set, its resolution or its evaluator. LIVE draws the stack on the GPU at once. CPU is slower but needs far less memory: use it for deep stacks and for 4096 and up. Work at 1024 and export at 4096.",
+    "title": "Configure the texture set",
+    "description": "Choose the edited texture set, its resolution or its evaluator, say how large the model really is, or lay its meshes out together (pack, unwrap). LIVE draws the stack on the GPU at once. CPU is slower but needs far less memory: use it for deep stacks and for 4096 and up. Work at 1024 and export at 4096.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1325,6 +1367,28 @@
             "LIVE",
             "CPU"
           ]
+        },
+        "metres_per_unit": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1000000.0,
+          "description": "What one scene unit measures on the real object, in metres. Declare it before author_material is given real sizes (period_m, height_m), an object or part frame, or grain axes. Needs size_source"
+        },
+        "size_source": {
+          "type": "string",
+          "description": "How you know the size, kept with the set: the artist said so, or a known real length compared with inspect_scene, such as 'the barrel is 125 mm and measures 0.125 units'",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "pack": {
+          "type": "boolean",
+          "default": false,
+          "description": "Lay the UV islands of the set's meshes out together at one texel density, in a new UV map on each mesh that Blender then renders with. For meshes that were each laid out on their own and overlap one another, as create_texture_set reports. Their own UV maps stay in the file. Do it before the first bake and the first layer: both follow the layout."
+        },
+        "unwrap": {
+          "type": "boolean",
+          "default": false,
+          "description": "Cut and flatten again the meshes whose UVs are stretched, as create_texture_set reports: along the seams the artist marked, or by face angle. The other meshes keep their islands, and all are laid out together as pack does, in the same new UV map. Before the first bake and layer."
         }
       },
       "required": [],
@@ -1334,7 +1398,8 @@
     "destructive": false
   },
   "list_parts": {
-    "description": "List the separate parts (connected shells) of the set's meshes with world center and size, to decide what each one is made of.",
+    "title": "List mesh parts",
+    "description": "List the separate parts (connected shells) of the set's meshes with world center and size, to decide what each one is made of. Of a mesh textured through some of its material slots, only the faces in those slots are parts. With islands, list the pieces the UV layout is cut into instead: artists cut it where a panel, a board or a sole ends, so an island often names what one part holds several of.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1342,6 +1407,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 120
+        },
+        "islands": {
+          "type": "boolean",
+          "default": false,
+          "description": "List UV islands, each with the part it is cut from"
         },
         "min_size": {
           "type": "number",
@@ -1369,6 +1439,7 @@
     "destructive": false
   },
   "tag_parts": {
+    "title": "Tag mesh parts",
     "description": "Name groups of parts. Each tag becomes a face attribute op_tag_<name> that a mask reads with source MESH and mesh {kind: ATTRIBUTE, attribute: op_tag_<name>}. Geometry and UVs do not change.",
     "inputSchema": {
       "type": "object",
@@ -1389,7 +1460,7 @@
                   "properties": {
                     "object": {
                       "type": "string",
-                      "description": "Object name, or * for all",
+                      "description": "Object name. * stands for any run of characters and ? for one: *Knob* names every object with Knob in its name, and * names all",
                       "maxLength": 120
                     },
                     "parts": {
@@ -1397,6 +1468,15 @@
                       "items": {
                         "type": "string",
                         "description": "Part number or range, such as 12 or 4-9"
+                      },
+                      "minItems": 0,
+                      "maxItems": 4000
+                    },
+                    "islands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "UV island number or range, from list_parts with islands"
                       },
                       "minItems": 0,
                       "maxItems": 4000
@@ -1472,7 +1552,8 @@
     "destructive": false
   },
   "bake_maps": {
-    "description": "Bake mesh maps from the model for edge wear, dirt, dust, runoff and gradients. They are baked at the set's resolution: use the size you will export, or thin parts pick up their neighbours in the UV layout. The set can go back to a smaller working size afterwards. Runs as a job: follow it with job_status.",
+    "title": "Bake mesh maps",
+    "description": "Bake mesh maps from the model for edge wear, dirt, dust, runoff and gradients. They are baked at the set's resolution: use the size you will export, or thin parts pick up their neighbours in the UV layout. The set can go back to a smaller working size afterwards. CURVATURE marks edges, and every edge-wear and chip mask reads it: its edge width (settings mean_curvature_distance, in scene units) follows the model's size unless you set it, and the answer names it as edge_width. When the file holds a high-poly version of the model, name its meshes in sources: NORMAL and AO then carry its bevels, screws and engraving onto the game mesh. Runs as a job: follow it with job_status.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1504,6 +1585,31 @@
         "settings": {
           "type": "object",
           "description": "Bake fields; see describe_fields topic 'bake'"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "description": "High-poly meshes that NORMAL and AO are projected from, in place of the set's own surface. With several meshes in the set, give each source the target it covers (a mesh of the set); without targets every source is projected onto every mesh. A source may be hidden in the artist's scene. The choice stays for later bakes; an empty list bakes the set's own meshes again. The other maps always come from the set's meshes."
         }
       },
       "required": [
@@ -1515,7 +1621,8 @@
     "destructive": false
   },
   "get_material": {
-    "description": "Read the edited set's layer stack, or one layer with every changed field.",
+    "title": "Read the layer stack",
+    "description": "Read the edited set's layer stack and its texel density (texels per metre of surface at its resolution), or one layer with every changed field.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1532,13 +1639,22 @@
     "destructive": false
   },
   "search_library": {
-    "description": "Search smart materials, effects and modules, or inspect one by asset_id. Insert them with author_material insert_asset.",
+    "title": "Search the material library",
+    "description": "Search the built-in library: 50 smart materials (complete layered materials with wear, dirt and grain that follow the model), single effects and modules. Each result names the mesh maps it needs and its master controls. Leave query empty to list a whole kind. Add one with edit_stack add_asset. A query also finds the named patterns that masks draw, such as grunge or scratches.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
           "maxLength": 200
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "material",
+            "effect",
+            "module"
+          ]
         },
         "asset_id": {
           "type": "string",
@@ -1559,13 +1675,15 @@
     "destructive": false
   },
   "describe_fields": {
-    "description": "List the fields, types, ranges and choices for a topic. Read 'operations' before edit_stack and 'commands' before author_material.",
+    "title": "Read the guide and fields",
+    "description": "List the fields, types, ranges and choices for a topic. Read 'workflow' first: it is the step-by-step way to a production-quality result and the checks to run before you call a model finished. Read 'operations' before edit_stack and 'commands' before author_material.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "topic": {
           "type": "string",
           "enum": [
+            "workflow",
             "layer",
             "channel",
             "mask",
@@ -1594,7 +1712,8 @@
     "destructive": false
   },
   "author_material": {
-    "description": "Apply high-level authoring commands: physically scaled surfaces with paint loss, smart materials, bands, scene-aware masks and anchors. One atomic change.",
+    "title": "Propose material layers",
+    "description": "Apply high-level authoring commands: physically scaled surfaces with paint loss, bands, scene-aware masks and anchors. One atomic change. create_surface is the way to wood, cloth or brushed metal whose grain must run one way over a whole part, however its UV islands lie: give axis_v along the grain. Sizes in metres, object or part frames and grain axes need the model's real size first (configure_texture_set metres_per_unit and size_source). Library materials are added with edit_stack add_asset instead.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1631,7 +1750,8 @@
     "destructive": false
   },
   "edit_stack": {
-    "description": "Edit any layer, channel, mask, filter, text or decal of the set. One atomic change: if any operation fails, nothing changes. New items take an id such as new:rust and keep that name for the session.",
+    "title": "Edit the layer stack",
+    "description": "Build and edit the set's layer stack: add library smart materials (add_asset) and turn their master controls, show the baked normal and occlusion under them (add_baked), keep the maps the model came with (add_model_maps), add fill layers, folders, masks, filters, text and decals, and change any field. One atomic change: if any operation fails, nothing changes. New items take an id such as new:rust and keep that name for the session. add_asset, add_baked and master controls require Open Painter 0.20 or newer.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1652,6 +1772,9 @@
                 "type": "string",
                 "enum": [
                   "add_layer",
+                  "add_asset",
+                  "add_baked",
+                  "add_model_maps",
                   "add_decal",
                   "add_mask",
                   "add_effect",
@@ -1679,6 +1802,7 @@
     "destructive": true
   },
   "paint_strokes": {
+    "title": "Paint strokes",
     "description": "Paint brush strokes on the surface of the model as editable vector strokes, on a new paint layer or as the mask of an existing layer.",
     "inputSchema": {
       "type": "object",
@@ -1687,7 +1811,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 160,
-          "description": "New paint layer, such as new:drips, or an earlier one"
+          "description": "New paint layer, such as new:drips, or an earlier one. With mask_layer it names the painted mask instead, such as new:hand_mask"
         },
         "name": {
           "type": "string",
@@ -1828,6 +1952,7 @@
     "destructive": false
   },
   "paint_paths": {
+    "title": "Paint along paths",
     "description": "Create editable surface paths for seams, stitching, rivets or stripes. Use SMOOTH or LINEAR curves. Only supplied channels are painted, defaulting to base color. Returns stroke IDs for edit_path. Requires Open Painter 0.18 or newer.",
     "inputSchema": {
       "type": "object",
@@ -1836,7 +1961,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 160,
-          "description": "new:alias or an earlier paint destination from this session"
+          "description": "new:alias or a paint destination an assistant made earlier. With mask_layer it names the painted mask, such as new:stripe_mask"
         },
         "name": {
           "type": "string",
@@ -1846,7 +1971,8 @@
         "mask_layer": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 160
+          "maxLength": 160,
+          "description": "Draw a mask on this layer instead"
         },
         "paths": {
           "type": "array",
@@ -2025,7 +2151,8 @@
     "destructive": false
   },
   "edit_path": {
-    "description": "Reshape or restyle one path created in this session, preserving its brush and channels. Omitted settings stay unchanged. Returns the resulting path. Requires Open Painter 0.18 or newer.",
+    "title": "Edit a painted path",
+    "description": "Reshape or restyle one path an assistant drew and the artist has not changed, preserving its brush and channels. Omitted settings stay unchanged. Returns the resulting path. Requires Open Painter 0.18 or newer.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2134,7 +2261,8 @@
     "destructive": false
   },
   "measure_material": {
-    "description": "Measure channels on assigned UV texels in Blender, optionally compare with a layer or folder hidden. Reports mask coverage before layer opacity, channel statistics (linear luminance for colors, tilt for normals) and fraction changed by more than 1/255. Requires Share previews and Open Painter 0.18 or newer.",
+    "title": "Measure and check the material",
+    "description": "Measure channels on assigned UV texels in Blender, optionally compare with a layer or folder hidden. Reports mask coverage before layer opacity, channel statistics (linear luminance for colors, tilt for normals) and fraction changed by more than 1/255. With BASE_COLOR, ROUGHNESS or METALLIC it also returns checks: what a physically based review finds (base color too dark or too bright, dim bare metal, metallic that is neither metal nor not, flat roughness), each with the share of the surface it covers and the masked top-level layers it lies under. Requires See its renders, ticked in Blender, and Open Painter 0.18 or newer.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2191,6 +2319,7 @@
     "destructive": false
   },
   "weather_relief": {
+    "title": "Weather the relief",
     "description": "Follow painted or procedural height and normal detail with an editable folder for rim wear, recess deposits and AO. Publishes the stack through the source layer. No mesh bake needed. Requires Open Painter 0.18 or newer.",
     "inputSchema": {
       "type": "object",
@@ -2258,6 +2387,7 @@
     "destructive": false
   },
   "aging_timeline": {
+    "title": "Plan an aging timeline",
     "description": "Inspect the set's current simulated history at up to twelve dates without editing. Returns physical and art-directed amounts. To control custom layers use edit_stack with a GENERATOR mask, generator AGE and age_signal set to an outcome key. Requires Open Painter 0.18 or newer.",
     "inputSchema": {
       "type": "object",
@@ -2281,7 +2411,8 @@
     "destructive": false
   },
   "age_material": {
-    "description": "Age the model's material with the physical simulation: what it is made of, its coats, years, climate, use and care. Builds or re-drives an editable Material Aging folder.",
+    "title": "Age the material",
+    "description": "Build one complete, physically simulated material and age it: a substrate, its primer, paint and top coat, then years of climate, use and care. It makes an editable Material Aging folder on top of the stack that covers everything under it, so it replaces the look of the layers below rather than weathering them: set material, paint and paint_color to what the part is. To keep other parts as they are, move the folder into a part's folder or give it a MESH mask with edit_stack. A set holds one aging folder; calling this again re-drives it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2306,6 +2437,7 @@
     "destructive": false
   },
   "run_action": {
+    "title": "Run an Open Painter action",
     "description": "Run another Open Painter action on a layer, mask or object: geometry effects such as moss, rust flakes and welds, graph templates, modules, anchors, layer caches, scene field presets, physical scale and the bake check.",
     "inputSchema": {
       "type": "object",
@@ -2355,7 +2487,8 @@
     "destructive": true
   },
   "render_view": {
-    "description": "Render the textured model from any side, or show one finished channel (map), one baked mesh map (baked) or where one layer applies (mask_layer). Returns the picture when the artist allows previews to be shared; otherwise it stays on their computer.",
+    "title": "Render the model",
+    "description": "Render the textured model from any side, or show one finished channel (map), one baked mesh map (baked), where one layer applies (mask_layer) or which faces a tag names (tag). Those four are drawn flat in UV space, with statistics; with on_model they are drawn on the model from the view you ask for, which shows where on the model a mask, a tag or a bake lands. Returns the picture when the artist allows previews to be shared; otherwise it stays on their computer. The picture shows the edited set's meshes and whatever else the artist's scene renders; hidden copies of the model and high-poly bake sources are left out, and left_out counts them. Look at every render critically, and move the camera close (location and target) to check detail: a wide shot hides flat roughness and soft edges. CYCLES is slower and closest to a final frame.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2415,11 +2548,13 @@
         "lighting": {
           "type": "string",
           "enum": [
+            "LOOKDEV",
             "STUDIO",
             "DAYLIGHT",
             "OVERCAST"
           ],
-          "default": "STUDIO"
+          "default": "LOOKDEV",
+          "description": "LOOKDEV lights with a studio environment, so metal and gloss show real reflections: use it to judge materials. A glossy surface seen at a low angle reflects that bright studio and looks paler than its base color: judge colors under STUDIO or in the flat map"
         },
         "engine": {
           "type": "string",
@@ -2447,7 +2582,8 @@
             "maxLength": 120
           },
           "minItems": 0,
-          "maxItems": 64
+          "maxItems": 64,
+          "description": "Objects or whole collections to leave out of the picture, by name"
         },
         "map": {
           "type": "string",
@@ -2487,6 +2623,16 @@
           "minLength": 1,
           "maxLength": 160,
           "description": "Show this layer's mask in white"
+        },
+        "tag": {
+          "type": "string",
+          "description": "Show the faces this tag names (tag_parts) in white",
+          "pattern": "^[a-z0-9_]{1,40}$"
+        },
+        "on_model": {
+          "type": "boolean",
+          "default": false,
+          "description": "Draw the map, baked map, mask or tag on the set's meshes from view or location, unlit, in place of the flat UV picture. Check every tag and every mask that follows the model's shape this way before building on it"
         }
       },
       "required": [],
@@ -2496,6 +2642,7 @@
     "destructive": false
   },
   "export_textures": {
+    "title": "Export textures",
     "description": "Export the set's finished maps to the artist's Open Painter folder. Runs as a job.",
     "inputSchema": {
       "type": "object",
@@ -2543,7 +2690,8 @@
     "destructive": false
   },
   "job_status": {
-    "description": "Check the running or last bake, export or render job.",
+    "title": "Check a running job",
+    "description": "Check the job that is running, or read the result of the last one. A request that answered at once has no job: its answer was the result.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2554,6 +2702,7 @@
     "destructive": false
   },
   "undo_change": {
+    "title": "Undo the last change",
     "description": "Undo this session's last change to the stack.",
     "inputSchema": {
       "type": "object",

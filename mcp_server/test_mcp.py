@@ -25,6 +25,7 @@ from . import server, stage
 class Local(unittest.TestCase):
     def test_host_schema_and_allowlist(self):
         self.assertEqual(json.loads(stage.manifest()), server.TOOLS)
+        self.assertEqual(json.loads(stage.prompts()), server.PROMPTS)
         self.assertEqual(set(server.TOOLS), set(contract.TOOLS))
         self.assertEqual(
             [f for f in stage.PUBLIC if f.endswith(".py")], ["__init__.py", "server.py"]
@@ -44,6 +45,38 @@ class Local(unittest.TestCase):
                 sorted(x.name for x in dest.rglob("*.py")), ["__init__.py", "server.py"]
             )
             self.assertFalse(list(dest.rglob("*.png")))
+
+    def test_server_starts_from_what_the_image_copies(self):
+        """The image holds what the Dockerfile copies and nothing else."""
+        import os
+        import shutil
+        import subprocess
+
+        with TemporaryDirectory() as d:
+            staged, app = Path(d) / "relay", Path(d) / "app"
+            subprocess.run([sys.executable, stage.__file__, staged], check=True)
+            for line in (staged / "Dockerfile").read_text().splitlines():
+                if not line.startswith("COPY "):
+                    continue
+                *sources, target = line.split()[1:]
+                (app / target).mkdir(parents=True, exist_ok=True)
+                for source in sources:
+                    shutil.copy(staged / source, app / target)
+            started = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "from mcp_server import server; print(len(server.TOOLS), len(server.PROMPTS))",
+                ],
+                cwd=app,
+                env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(started.returncode, 0, started.stderr[-800:])
+            self.assertEqual(
+                started.stdout.split(), [str(len(server.TOOLS)), str(len(server.PROMPTS))]
+            )
 
     def test_local_validation_independent_of_relay(self):
         for opt in (
@@ -154,6 +187,154 @@ class Local(unittest.TestCase):
                     self.assertEqual(x.shape, (128, 128))
                     self.assertGreater(np.ptp(x), 0.1)
                     self.assertTrue(x.min() >= 0 and x.max() <= 1)
+
+
+class Pairing(unittest.TestCase):
+    def test_every_client_setup_carries_the_address_and_key(self):
+        from open_painter.studio import clients
+
+        url, token = "https://mcp.example/mcp", "opm_" + "a" * 64
+        for key, label, where in clients.CLIENTS:
+            with self.subTest(client=key):
+                copied = clients.setup(key, url, token)
+                self.assertIn(url, copied)
+                self.assertIn(token, copied)
+                self.assertTrue(label and where)
+        for key in ("CURSOR", "VS_CODE", "GEMINI", "ZED", "OTHER"):
+            json.loads(clients.setup(key, url, token))
+        header = {"Authorization": "Bearer " + token}
+        self.assertEqual(
+            json.loads(clients.setup("OTHER", url, token)),
+            {"mcpServers": {"openpainter": {"url": url, "headers": header}}},
+        )
+        self.assertEqual(
+            json.loads(clients.setup("VS_CODE", url, token))["mcpServers"]["openpainter"],
+            {"type": "http", "url": url, "headers": header},
+        )
+        self.assertEqual(
+            json.loads(clients.setup("GEMINI", url, token))["mcpServers"]["openpainter"],
+            {"httpUrl": url, "headers": header},
+        )
+        self.assertEqual(
+            json.loads(clients.setup("ZED", url, token)),
+            {"context_servers": {"openpainter": {"url": url, "headers": header}}},
+        )
+        # Claude Code keeps the key and refuses a name twice: the earlier entry goes first, and
+        # the new one is there in every folder.
+        self.assertEqual(
+            clients.setup("CLAUDE_CODE", url, token).splitlines(),
+            [
+                "claude mcp remove openpainter",
+                f"claude mcp add --scope user --transport http openpainter {url} "
+                f'--header "Authorization: Bearer {token}"',
+            ],
+        )
+        # Codex reads the key from a variable, set the way the artist's own shell sets one.
+        add = f"codex mcp add openpainter --url {url} --bearer-token-env-var OPEN_PAINTER_TOKEN"
+        self.assertEqual(
+            clients.setup("CODEX", url, token, windows=False).splitlines(),
+            [f'export OPEN_PAINTER_TOKEN="{token}"', add],
+        )
+        self.assertEqual(
+            clients.setup("CODEX", url, token, windows=True).splitlines(),
+            [f'$env:OPEN_PAINTER_TOKEN = "{token}"', add],
+        )
+        self.assertIn('"servers"', clients.WHERE["VS_CODE"])
+        with self.assertRaises(ValueError):
+            clients.setup("NOPE", url, token)
+
+    def test_playbook_and_prompts_name_what_exists(self):
+        import re
+
+        from open_painter.studio import clients, guide
+
+        self.assertEqual(set(contract.TITLES), set(contract.TOOLS))
+        self.assertTrue(all(0 < len(title) <= 40 for title in contract.TITLES.values()))
+        self.assertEqual(
+            [row["name"] for row in server.PROMPTS], [key.lower() for key, _, _ in clients.PROMPTS]
+        )
+        workflow = guide.WORKFLOW
+        self.assertEqual(
+            [row["step"].partition(". ")[0] for row in workflow["steps"]],
+            [str(number) for number in range(1, 10)],
+        )
+        self.assertTrue(workflow["quality"] and workflow["pitfalls"])
+        # Fields and result keys the playbook names: each one is in the add-on's own code.
+        fields = {
+            "op_tag_",
+            "height_distance",
+            "texel_density",
+            "needs_maps",
+            "bake_doctor",
+            "edge_width",
+            "edge_size",
+            "landed_on",
+            "mean_curvature_distance",
+            "baked_from",
+            "on_model",
+            "mask_layer",
+            "uv_warnings",
+            "texels_per_metre",
+            "feature_size",
+            "metres_per_unit",
+            "size_source",
+            "create_surface",
+            "model_maps",
+            "detail_normal_anchor",
+        }
+        package = Path(contract.__file__).resolve().parents[1]
+        # The playbook and the prompts are what is spoken. Everything else is what exists: read
+        # with them, every word they say would be found in their own text.
+        code = (
+            "".join(
+                path.read_text()
+                for folder in ("studio", "properties")
+                for path in sorted((package / folder).glob("*.py"))
+                if path.name not in ("guide.py", "clients.py")
+            )
+            + (package / "texture_engine" / "procedurals.py").read_text()
+        )  # the named patterns
+        for name in fields:
+            self.assertRegex(
+                code, rf"(?<![A-Za-z_]){name}(?![A-Za-z])", f"{name} is not a field of the add-on"
+            )
+        known = set(contract.TOOLS) | set(contract.OPERATIONS) | fields
+        spoken = json.dumps(workflow) + " ".join(text for _, _, text in clients.PROMPTS)
+        for word in set(re.findall(r"[a-z]+(?:_[a-z]+)+_?", spoken)):
+            self.assertIn(word, known, f"{word} is named in the playbook but does not exist")
+        # A value in capitals is one a tool accepts or a property holds.
+        accepted = set()
+
+        def collect(node):
+            if isinstance(node, dict):
+                accepted.update(value for value in node.get("enum", ()) if isinstance(value, str))
+                node = list(node.values())
+            if isinstance(node, (list, tuple)):
+                for value in node:
+                    collect(value)
+
+        collect([spec["inputSchema"] for spec in contract.TOOLS.values()])
+        collect(contract.OPERATIONS)
+        for word in set(re.findall(r"\b[A-Z][A-Z_]{2,}\b", spoken)) - {"AAA", "GPU"}:
+            self.assertTrue(
+                word in accepted or re.search(rf"""["']{word}["']""", code),
+                f"{word} is named in the playbook but no tool or property takes it",
+            )
+        # A client may show a model only the start of the instructions.
+        instructions = server.server.instructions
+        self.assertLess(len(instructions), 4096)
+        self.assertIn("connection_status", instructions[:512])
+        self.assertIn("workflow", instructions[:512])
+
+    def test_relay_publishes_titles_and_prompts(self):
+        tools = asyncio.run(server.list_tools())
+        self.assertEqual({tool.name: tool.title for tool in tools}, contract.TITLES)
+        prompts = asyncio.run(server.list_prompts())
+        self.assertEqual([p.name for p in prompts], [row["name"] for row in server.PROMPTS])
+        got = asyncio.run(server.get_prompt("texture", None))
+        self.assertIn("describe_fields", got.messages[0].content.text)
+        with self.assertRaises(ValueError):
+            asyncio.run(server.get_prompt("nope", None))
 
 
 class Contract(unittest.TestCase):
@@ -316,6 +497,32 @@ class Companion(unittest.TestCase):
             self.assertEqual(done, {"tool": "bake_maps", "status": "Baked"})
         self.assertEqual(desk.handle({"id": "g", "tool": "edit_stack"})["status"], "Running")
         self.assertEqual(len(pipe.sent), 2)
+
+    def test_a_read_job_gives_way_to_a_later_request(self):
+        desk, pipe = self.desk()
+        self.assertEqual(desk.handle({"id": "a", "tool": "bake_maps"})["status"], "Running")
+        pipe.inbox.append({"id": "a", "result": {"status": "Baked"}})
+        self.assertEqual(desk.handle({"id": "b", "tool": "job_status"})["status"], "Baked")
+        # The export answers at once. Asked again, job_status must not answer with the bake.
+        desk.hold = 5
+        pipe.script.append((pipe.waits + 1, {"id": "c", "result": {"status": "Exported"}}))
+        self.assertEqual(
+            desk.handle({"id": "c", "tool": "export_textures"}), {"status": "Exported"}
+        )
+        idle = desk.handle({"id": "d", "tool": "job_status"})
+        self.assertEqual(idle["status"], "Idle")
+        self.assertIn("answered at once", idle["message"])
+
+    def test_an_unread_job_outlasts_a_later_request(self):
+        desk, pipe = self.desk()
+        self.assertEqual(desk.handle({"id": "a", "tool": "bake_maps"})["status"], "Running")
+        pipe.inbox.append({"id": "a", "result": {"status": "Baked"}})
+        desk.hold = 5
+        pipe.script.append((pipe.waits + 1, {"id": "b", "result": {"status": "ok"}}))
+        self.assertEqual(desk.handle({"id": "b", "tool": "get_material"}), {"status": "ok"})
+        for _ in range(2):
+            done = desk.handle({"id": "c", "tool": "job_status"})
+            self.assertEqual(done, {"tool": "bake_maps", "status": "Baked"})
 
     def test_oversized_result_and_relay_override(self):
         self.desk()

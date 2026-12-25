@@ -34,6 +34,38 @@ class BitsBinding(Binding):
         return float((int(getattr(self.owner, self.field)) >> self.shift) & 0xFFFF)
 
 
+class SurfaceCells(Binding):
+    """``noise_scale``, cells across one UV tile, as cells per scene unit: a tile is measured as
+    the length of surface it covers, so it follows the slider and the mesh (``surface_breakup``)."""
+
+    def read(self):
+        # The set is asked for each time: an undo re-points a binding's owner and nothing else.
+        from ...core.layer_store import owner
+        from ..physical import density
+        ts = owner(self.owner.id_data)[1]
+        return float(self.owner.noise_scale) / (ts is not None and density(ts) or 1.0)
+
+
+class TileExtent(Binding):
+    """How long one UV tile is in the coordinates a pattern is read at, for each unit of its length
+    on the surface where they are the surface's (``channel_eval.texel_extent``)."""
+
+    def read(self):
+        from ..channel_eval import texel_extent
+        return texel_extent(self.owner)
+
+
+class EdgeBands(Binding):
+    """How many widths of a mask's edge band fit into a scene unit (``generators.base.edge_band``)."""
+
+    def read(self):
+        from ...core.layer_store import owner
+        from ...generators.base import edge_band
+        ts = owner(self.owner.id_data)[1]
+        band = None if ts is None else edge_band(ts, self.owner)
+        return 1.0 / band if band else 0.0
+
+
 class EngineGraph(Graph):
     DESCRIPTORS = False   # headless trees: never rehydrated (``rehydrate``)
 
@@ -294,11 +326,15 @@ class EngineGraph(Graph):
         amount = self.math('MULTIPLY', self.param(effect, 'strength'), self.param(effect, 'enabled'))
         return Signal(self.mix(signal.color, node.outputs['Color'], amount), signal.alpha)
 
-    def _procedural(self, kind, coordinate, scale, seed):
+    def _procedural(self, kind, coordinate, scale, seed, tile=None):
         """A catalog source at ``coordinate``, evaluated in the unit's GPU program.
 
-        ``seed`` is the (high, low) pair ``seed_param`` binds.
+        ``seed`` is the (high, low) pair ``seed_param`` binds. ``tile`` (``surface_tile``) lets a
+        source that is drawn for the texel do so; without it that source is read at points.
         """
+        from .procedural_glsl import FILTERED, canonical
+        if canonical(kind) in FILTERED:
+            coordinate = self.combine(*self.separate(coordinate)[:2], 0. if tile is None else tile)
         node = self.node('OPProcedural')
         node.kind = kind
         self.link(coordinate, node.inputs['Vector'])
@@ -324,6 +360,35 @@ class EngineGraph(Graph):
             self._bind(key, binding)
         return self.bindings[key].socket
 
+    def surface_cells(self, mask):
+        return self._measured(mask, 'noise_scale', 'surface', SurfaceCells)
+
+    def coord_span(self):
+        """How far one UV tile reaches over the surface at this texel (``projection.spans``)."""
+        return self.unit.input('Span', 'NodeSocketFloat')
+
+    def surface_tile(self, owner, kind):
+        """What ``_procedural`` takes as ``tile`` for ``owner``'s source ``kind``."""
+        from .procedural_glsl import FILTERED, canonical
+        if canonical(kind) not in FILTERED:
+            return None
+        tile = self._measured(owner, 'scale', 'tile', TileExtent)
+        return tile if owner.projection != 'TRIPLANAR' else self.math('MULTIPLY', tile, self.coord_span())
+
+    def _measured(self, owner, field, what, binding_type):
+        """A uniform computed from ``owner`` and the assigned mesh."""
+        key = (self.unit.key if self.unit is not None else None, _owner_token(owner), field, what)
+        if key not in self.bindings:
+            identifier = f'Parameter:{self._path(owner)}.{field}:{what}'
+            with self.role(identifier):
+                node = self.node('ShaderNodeValue')
+            binding = binding_type(owner, field, None, node.outputs[0], 0.0, identifier)
+            if binding_type is EdgeBands:   # a live edge is as wide as the influence's distance
+                binding.aliases = (owner.influence.as_pointer(),)
+            binding.value = node.outputs[0].default_value = binding.read()
+            self._bind(key, binding)
+        return self.bindings[key].socket
+
     def _field(self, owner, kind=None, generator=False, rehydrate=None):
         """Integer-hash catalog fields run on the GPU; scale and seed are uniforms.
 
@@ -343,7 +408,8 @@ class EngineGraph(Graph):
             return super()._field(owner, kind, generator, rehydrate)
         with self.role('SourceField:' + self._path(owner) + ':' + kind):
             scale, seed = self.param(owner, 'procedural_scale'), self.seed_param(owner, 'procedural_seed')
-            sample = self.projected(owner, lambda uv: Signal(self._procedural(kind, uv, scale, seed)))
+            tile = self.surface_tile(owner, kind)
+            sample = self.projected(owner, lambda uv: Signal(self._procedural(kind, uv, scale, seed, tile)))
             return self.separate(sample.color)[0]
 
     def _mask_source_boundary(self, layer, mask, rehydrate=None):
@@ -352,7 +418,8 @@ class EngineGraph(Graph):
         if mask.source == 'PROCEDURAL' and supported(mask.procedural) and not enabled(mask):
             kind = mask.procedural
             scale, seed = self.param(mask, 'noise_scale'), self.seed_param(mask, 'seed')
-            sample = self.projected(mask, lambda uv: Signal(self._procedural(kind, uv, scale, seed)))
+            tile = self.surface_tile(mask, kind)
+            sample = self.projected(mask, lambda uv: Signal(self._procedural(kind, uv, scale, seed, tile)))
             value = self.separate(sample.color)[0]
             if mask.projection == 'UV' and mask.tiling == 'NONE':
                 value = self.math('MULTIPLY', value, self._coverage(self.coordinates(mask)))
@@ -386,6 +453,60 @@ class EngineGraph(Graph):
         value = self.math('MULTIPLY', self.math('MULTIPLY', trails, self.math('MULTIPLY', amount, 2)), contrast)
         return self.clamp(self.math('MULTIPLY', value, self.math('ADD', .3, self.math('MULTIPLY', .7, cavity))))
 
+    def _worn_edges(self, mask, layer):
+        """Worn Edges as ``generators.base`` evaluates it: how close each texel is to its edge
+        (``edge_wear.nearness``), and noise in space for where wear got in (``edge_wear.worn_edges``)."""
+        from ...generators.edge_wear import CREST, OPEN, SHELTERED
+
+        def red(name):
+            return self.separate(self.mesh_map(name).color)[0]
+
+        def ramp(value, end):
+            t = self.clamp(self.math('DIVIDE', value, end))
+            return self.math('MULTIPLY', self.math('MULTIPLY', t, t),
+                             self.math('SUBTRACT', 3, self.math('MULTIPLY', t, 2)))
+        amount, strength = self.param(mask, 'amount'), self.param(mask, 'noise_strength')
+        contrast, width = self.param(mask, 'contrast'), self.param(mask, 'edge_width')
+        near = self.clamp(self._edge_curvature(mask, red, layer))
+        if getattr(mask, 'edge_source', 'BAKED') != 'LIVE':
+            near = self.math('MINIMUM', self.math('MULTIPLY', self.math('SQRT', near), CREST), 1)
+        near = self.clamp(self.math('DIVIDE', self.math('SUBTRACT', near, self.math('SUBTRACT', 1, width)),
+                                    self.math('MAXIMUM', width, 1e-4)))
+        micro = self._micro(mask)
+        if micro is not None:
+            near = self.math('MAXIMUM', near, micro[0])
+        with self.role('SourceField:' + self._path(mask) + ':WORN_EDGES'):
+            place = self.coord_position(), self.surface_cells(mask), self.seed_param(mask, 'seed')
+            rub, flakes = (self._procedural(kind, *place) for kind in ('WEAR_BREAKUP', 'WEAR_FLAKES'))
+        # A texel's share of the band: 0, no limit, where no mesh says how long the texel is.
+        with self.role('SourceField:' + self._path(mask) + ':TEXEL'):
+            bands = self.math('MULTIPLY', self._measured(mask, 'edge_size', 'bands', EdgeBands), self.coord_span())
+            texel = self._procedural('TEXEL', self.combine(bands, 0., 0.), 1., (0., 0.))
+        cover = self.math('MINIMUM', self.math('MULTIPLY', amount, 1.7), 1)
+        exposed = 1
+        if any(m.kind == 'AO' and m.image for m in self.ts.baked_maps):
+            exposed = ramp(self.math('SUBTRACT', red('AO'), SHELTERED), OPEN - SHELTERED)  # edge_wear.reachable
+        # Rubbed thin: a shine that is brightest on the crest and reaches in further here than there.
+        hit = self.clamp(self.math('DIVIDE', self.math('SUBTRACT', rub, self.math('SUBTRACT', 1, cover)),
+                                   self.math('MAXIMUM', cover, 1e-4)))
+        most = self.math('ADD', .15, self.math('MULTIPLY', amount, 1.35))
+        reach = self.math('MULTIPLY', self.scalar_mix(amount, self.math('MULTIPLY', most, hit), strength), exposed)
+        fall = self.clamp(self.math('DIVIDE', self.math('SUBTRACT', near, self.math('SUBTRACT', 1, reach)),
+                                    self.math('MAXIMUM', reach, .02)))
+        soft = self.math('POWER', self.clamp(self.math('MULTIPLY', self.math('MULTIPLY', fall, contrast), .75)), 1.3)
+        soft = self.math('MULTIPLY', soft, ramp(reach, .05))
+        # Broken off in flakes, which takes a weaker spot the further it is from the crest.
+        falloff = self.math('SUBTRACT', 2.6, self.math('MULTIPLY', self.math('MINIMUM', amount, 1), 1.6))
+        likely = self.math('MULTIPLY', self.math('MULTIPLY', cover, self.math('POWER', near, falloff)), exposed)
+        broken = self.math('SUBTRACT', flakes, self.math('SUBTRACT', 1, likely))
+        even = self.math('SUBTRACT', near, self.math('SUBTRACT', 1, amount))
+        sharp = self.math('MINIMUM', contrast, self.math('DIVIDE', .5, self.math('MAXIMUM', texel, 1e-6)))
+        hard = self.clamp(self.math('ADD', self.math('MULTIPLY', self.scalar_mix(even, broken, strength),
+                                                     self.math('MULTIPLY', 2, sharp)), .5))
+        hard = self.math('MULTIPLY', hard, ramp(likely, .05))
+        share = self.clamp(self.math('DIVIDE', self.math('SUBTRACT', contrast, 2.5), 1.5))  # edge_wear.torn
+        return self.math('MULTIPLY', self.scalar_mix(soft, hard, share), ramp(near, .08))
+
     def generator(self, mask, layer=None):
         # The material graph rasterised baked-edge Edge Wear and Chips on the CPU only to stay
         # under Metal's per-material sampler limit; a unit program has its own samplers.
@@ -394,6 +515,8 @@ class EngineGraph(Graph):
             from .procedural_glsl import supported
             if supported('RUNOFF_TRAILS'):
                 return self._runoff(mask)   # the material graph rasters the whole mask on the CPU
+        if kind == 'WORN_EDGES':
+            return self._worn_edges(mask, layer)
         if kind in {'EDGE_WEAR', 'CHIPS'} and getattr(mask, 'edge_source', 'BAKED') == 'BAKED':
             return super().generator(mask, None)
         return super().generator(mask, layer)

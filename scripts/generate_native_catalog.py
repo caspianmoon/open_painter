@@ -28,8 +28,8 @@ for name in p.SNIPPETS:
     need(name)
 assert len(ordered) < 64
 out.append('static const char *primitive_source[] = {\n' + ',\n'.join(quote(p.SNIPPETS[k][1]) for k in ordered) + '};\n')
-out.append('typedef struct {const char *name,*function,*source; uint64_t dependencies;} procedural_entry;\nstatic const procedural_entry catalog[] = {\n')
-for k, (deps, body) in sorted(p.KINDS.items()):
+out.append('typedef struct {const char *name,*function,*source; uint64_t dependencies; int spatial;} procedural_entry;\nstatic const procedural_entry catalog[] = {\n')
+for k, (deps, _) in sorted(p.KINDS.items()):
     seen = set()
     def trans(name):
         seen.add(name)
@@ -38,10 +38,9 @@ for k, (deps, body) in sorted(p.KINDS.items()):
     for name in deps:
         trans(name)
     mask = sum(1 << ordered.index(name) for name in seen)
-    fn = 'op_procedural_' + k.lower()
-    source = f'float {fn}(vec2 uv, float scale, uint seed) {{\n  float u = uv.x, v = uv.y;\n  float x = u * scale, y = v * scale;\n  float res = 0.0;\n  {body}\n  if (isnan(res)) {{ res = 0.0; }}\n  if (isinf(res)) {{ res = (res > 0.0) ? 1.0 : 0.0; }}\n  return clamp(res, 0.0, 1.0);\n}}\n'
-    out.append('{' + ','.join([quote(k), quote(fn), quote(source), f'UINT64_C({mask})']) + '},\n')
-out.append('{NULL,NULL,NULL,0}};\n')
+    out.append('{' + ','.join([quote(k), quote(p.function_name(k)), quote(p.function_source(k)), f'UINT64_C({mask})',
+                               str(int(k in p.SPATIAL))]) + '},\n')
+out.append('{NULL,NULL,NULL,0,0}};\n')
 (ROOT / 'libopenpainter/src/shaders/catalog.inc').write_text(''.join(out), encoding="utf-8")
 print(len(glsl.MATH), 'math;', len(glsl.VECTOR_MATH), 'vector;', len(p.KINDS), 'procedurals')
 

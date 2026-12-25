@@ -16,6 +16,7 @@ from open_painter.ui.dock.interaction import slider_owner
 
 open_painter.register()
 ts = sets.create(bpy.context.scene, "Masks", 512)
+sets.assign(bpy.context.scene, ts, bpy.context.object)  # worn edges and scratches lie on its surface
 layer = stack.add(ts, "FILL")
 try:
     apply(ts, "Cavity Dirt")
@@ -74,6 +75,6 @@ path = Path(__file__).resolve().parents[2] / ".blender-test/native-masks.blend"
 bpy.ops.wm.save_as_mainfile(filepath=str(path))
 bpy.ops.wm.open_mainfile(filepath=str(path))
 mask = bpy.context.scene.open_painter.texture_sets[0].layers[0].masks[0]
-assert mask.source == "GENERATOR" and mask.generator == "EDGE_WEAR" and mask.operation == "NORMAL"
+assert mask.source == "GENERATOR" and mask.generator == "WORN_EDGES" and mask.operation == "NORMAL"
 open_painter.unregister()
 print("SMART_MASKS_AND_INLINE_OPACITY_PASS", flush=True)

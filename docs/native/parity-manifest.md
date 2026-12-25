@@ -63,7 +63,7 @@ blend IR and C shader generation for all 28 modes; it does not use that CPU slic
 ## 5. Test index (run before claiming parity)
 
 - `tests/integration/engine_parity.py` — stack/blend/channel parity.
-- `tests/integration/engine_procedurals.py` — 71 procedural sources.
+- `tests/integration/engine_procedurals.py` — 76 procedural sources.
 - `tests/integration/engine_pixel_publish.py` — Vulkan pixel path on any backend.
 - `tests/integration/engine_preview.py`, `engine_preview_readback.py` — preview currency.
 - `tests/integration/engine_stages.py`, `engine_state_cache.py` — invalidation/caching.
@@ -92,7 +92,7 @@ use the fill fixture as a replacement material model.
 | Pointwise effects and mask folding | All 30 effect kernels and typed mask levels/invert/blend operation in C; independent CPU/legacy GPU comparisons and live binding checks in `native_effects.py`; validation in `test_effects.c` |
 | Nested mask groups and prefixes | C active-run traversal and postorder fold plan, filter-prefix isolation and continuation references; `test_masks.c`, `test_native_masks.py`, `native_masks.py` |
 | Nested isolated/passthrough folders | C stack composition/backdrop plan; `test_stack.c`, `engine_parity.py` |
-| Procedurals and references | 71-family C compiler, native DAG cycle rejection; `engine_procedurals.py`, `test_ir.c`, `test_graph.c` |
+| Procedurals and references | 76-family C compiler, native DAG cycle rejection; `engine_procedurals.py`, `test_ir.c`, `test_graph.c` |
 | Filters and padding | C fixed shaders, filter pass/weight plans, exact gutter donors; `engine_filters.py`, `test_filter.c`, seeded padding comparisons |
 | Brush | C stamp uniforms, coverage/pressure/flow/alpha, resampling/bounds, anchor/target selection and GPU shaders; `test_native_paint.py`, `gpu_strokes.py`, `stroke_parity.py` |
 | Geometry | C bounds index, owned surface snapshots, rasterization/interpolation, frames, adjacency, distance, surface walk, UV topology/borders/seam pairing, closest-seam bands/selection, island bounds and projection Jacobians; `test_native_geometry.py`, `test_native_topology.py`, `test_mesh.c`, `test_topology.c` |

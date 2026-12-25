@@ -6,7 +6,7 @@ from .resource_keys import key_for
 
 _shared = {}
 # Rasters every strip of a job reads; retained for the job when they exceed the allowance.
-REQUIRED = ('geometry', 'tangents')
+REQUIRED = ('geometry', 'spans', 'tangents')
 
 
 def for_texture_set(scene, texture_set, force=False):

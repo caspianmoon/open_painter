@@ -224,8 +224,16 @@ def regenerate(ts, helper):
     return replacement
 
 
+def _displaced(obj):
+    """Only a displaced copy may be applied: on a mesh of the artist's own, applying means every
+    modifier it has."""
+    if obj.get(TAG) != 'INSTANCE_HELPER' or obj.get('kind') != 'DISPLACE':
+        raise ValueError('Select a displaced copy that Open Painter made')
+
+
 def apply(helper):
     """Freeze the displaced result into real mesh data on the helper (keeps the tag)."""
+    _displaced(helper)
     with bpy.context.temp_override(object=helper, active_object=helper, selected_objects=[helper]):
         for modifier in list(helper.modifiers):
             bpy.ops.object.modifier_apply(modifier=modifier.name)
@@ -235,6 +243,7 @@ def apply(helper):
 
 def replace_source(helper):
     """Destructive: the source object takes the displaced mesh; the helper goes away."""
+    _displaced(helper)
     source = helper.parent
     if source is None:
         raise ValueError('The displaced copy has no source any more')

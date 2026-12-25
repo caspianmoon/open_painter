@@ -15,6 +15,7 @@ import numpy as np
 
 _density = {}   # (scene pointer, set id, assignment records) -> metres per UV tile
 TOLERANCE = 1e-4
+EARLIER = {'procedural_scale': (.01, 512.), 'noise_scale': (1., 512.)}   # the cells of a pattern before format 4
 
 
 def _key(ts):
@@ -55,9 +56,13 @@ def density(ts):
     # An unresolvable set (no faces in the assigned slot, evaluated mesh without a UV map,
     # degenerate UVs) is remembered too: measuring copies every evaluated mesh, and the panel
     # asks on each redraw. The key carries the mesh signature, so fixing the mesh re-measures.
+    # Showing a hidden mesh again does not change it, so that answer is not kept.
+    from ..geometry.snapshots import NotEvaluated
     try:
         world, uv_area = measure(ts)
         found = float(np.sqrt(world / uv_area)) if world > 1e-12 and uv_area > 1e-12 else None
+    except NotEvaluated:
+        return None
     except ValueError:
         found = None
     if len(_density) > 64:
@@ -87,6 +92,17 @@ def _clamp(owner, field, value):
     return min(max(value, prop.hard_min), prop.hard_max)
 
 
+def _in_world(owner):
+    """Whether an owner's pattern repeats per scene unit rather than per UV tile.
+
+    Only a procedural mask can be triplanar. Noise and generators count cells across a UV tile,
+    whatever projection their mask still names from a source it had before.
+    """
+    if owner.bl_rna.identifier == 'OP_Mask' and owner.source != 'PROCEDURAL':
+        return False
+    return owner.projection != 'UV'
+
+
 def expected(owner, ts):
     """{texture field: value} a Physical owner should carry, or {} when not Physical / unresolvable."""
     if getattr(owner, 'units', 'TEXTURE') != 'PHYSICAL':
@@ -101,11 +117,11 @@ def expected(owner, ts):
         if getattr(owner, 'procedural', ''):
             size = max(float(owner.feature_size), 1e-6)
             # UV: repeats per tile; triplanar: repeats per world unit (scale multiplies world positions).
-            result['procedural_scale'] = _clamp(owner, 'procedural_scale', (tile if owner.projection == 'UV' else 1.0) / size)
+            result['procedural_scale'] = _clamp(owner, 'procedural_scale', (1.0 if _in_world(owner) else tile) / size)
     elif kind == 'OP_Mask':
         if owner.source in {'PROCEDURAL', 'NOISE', 'GENERATOR'}:
             size = max(float(owner.feature_size), 1e-6)
-            result['noise_scale'] = _clamp(owner, 'noise_scale', (tile if owner.projection == 'UV' else 1.0) / size)
+            result['noise_scale'] = _clamp(owner, 'noise_scale', (1.0 if _in_world(owner) else tile) / size)
     elif kind == 'OP_TextureEffect':
         from .operation_contracts import POINTWISE
         if owner.kind not in POINTWISE:
@@ -132,11 +148,15 @@ def uses(ts):
     return any(getattr(owner, 'units', 'TEXTURE') == 'PHYSICAL' for owner in _owners(ts))
 
 
+def _differs(cells, value):
+    return abs(float(cells) - value) > TOLERANCE * max(1.0, abs(value))
+
+
 def sync_owner(owner, ts):
     """Write the derived texture-unit values of one owner; returns the fields changed."""
     changed = []
     for field, value in expected(owner, ts).items():
-        if abs(float(getattr(owner, field)) - value) > TOLERANCE * max(1.0, abs(value)):
+        if _differs(getattr(owner, field), value):
             setattr(owner, field, value)
             changed.append(field)
     return changed
@@ -146,6 +166,9 @@ def sync(ts, layers=None):
     """Resolve every Physical owner of the set, or of the layers with these ids (a replay that
     only added them: an owner's values follow it and the set's texel density alone); returns
     the number of fields rewritten."""
+    if ts.sizes_pending and density(ts) is not None:
+        ts.sizes_pending = False
+        keep_sizes(ts)
     layers = None if layers is None else set(layers)
     owners = [owner for owner in _owners(ts, layers) if getattr(owner, 'units', 'TEXTURE') == 'PHYSICAL']
     return sum(len(sync_owner(owner, ts)) for owner in owners)
@@ -156,6 +179,31 @@ def sync_all(scene):
     if project is None:
         return 0
     return sum(sync(ts) for ts in project.texture_sets)
+
+
+def keep_sizes(ts):
+    """Give the patterns of a file from before format 4 the look it was saved with.
+
+    A Physical size was then held between the ``EARLIER`` numbers of cells, and noise and
+    generators whose mask names the triplanar projection counted theirs per scene unit. Where that
+    comes to other cells than today, the size becomes the one those cells have. An owner that was
+    saved with today's cells already is left alone. Returns how many sizes changed.
+    """
+    if not uses(ts):  # nothing to keep, so nothing to measure the meshes for
+        return 0
+    tile = density(ts)
+    count = 0
+    for owner in _owners(ts) if tile is not None else ():
+        for field, cells in expected(owner, ts).items():
+            if field not in EARLIER or not _differs(getattr(owner, field), cells):
+                continue
+            least, most = EARLIER[field]
+            before = (tile if owner.projection == 'UV' else 1.0) / max(float(owner.feature_size), 1e-6)
+            before = min(max(before, least), most)
+            if _differs(before, cells):
+                owner.feature_size = (1.0 if _in_world(owner) else tile) / before
+                count += 1
+    return count
 
 
 def lock(ts):
@@ -172,9 +220,9 @@ def lock(ts):
     for owner in list(_owners(ts)):
         kind = owner.bl_rna.identifier
         if kind == 'OP_Channel' and owner.procedural:
-            owner.feature_size = (tile if owner.projection == 'UV' else 1.0) / max(owner.procedural_scale, 1e-6)
+            owner.feature_size = (1.0 if _in_world(owner) else tile) / max(owner.procedural_scale, 1e-6)
         elif kind == 'OP_Mask' and owner.source in {'PROCEDURAL', 'NOISE', 'GENERATOR'}:
-            owner.feature_size = (tile if owner.projection == 'UV' else 1.0) / max(owner.noise_scale, 1e-6)
+            owner.feature_size = (1.0 if _in_world(owner) else tile) / max(owner.noise_scale, 1e-6)
         elif kind == 'OP_TextureEffect' and owner.kind not in POINTWISE and owner.kind != 'ANCHOR':
             owner.physical_radius = owner.radius * texel
             if owner.kind in {'WARP', 'SLOPE_BLUR', 'DIRECTIONAL_WARP', 'VECTOR_WARP', 'UV_DISTORTION'}:

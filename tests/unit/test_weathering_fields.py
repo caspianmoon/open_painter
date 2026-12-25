@@ -52,9 +52,9 @@ class WeatheringTests(unittest.TestCase):
 
     def test_protected_coats_share_coordinates_and_nested_damage(self):
         construction = model.Construction('CARBON_STEEL', ('EPOXY_PRIMER', 'POLYURETHANE_PAINT'))
-        for years in (0, 3, 8, 20):
+        for years, version in [(years, version) for years in (0, 3, 8, 20) for version in (2, 3)]:
             state = model.simulate(construction, [model.Segment(years, ENVIRONMENTS['COASTAL'], USAGE['MODERATE'], MAINTENANCE['NONE'])])
-            doc = document.build(state, construction, seed=317)
+            doc = document.build(state, construction, seed=317, version=version)
             by_role = dict(zip(doc['roles'], doc['layers']))
             primer, paint, corrosion = [by_role[r] for r in ('primer', 'paint', 'corrosion')]
             self.assertLessEqual(primer['mask']['amount'], paint['mask']['amount'])
@@ -65,7 +65,13 @@ class WeatheringTests(unittest.TestCase):
             self.assertEqual(corrosion['mask_effects'][0]['operation'], 'MAX')
             self.assertNotIn('METALLIC', by_role['handling_polish']['channels'])
             self.assertGreater(paint['height_range'][0], primer['height_value'])
-            self.assertEqual(doc['version'], 2)
+            self.assertEqual(doc['version'], version)
+            # A folder built with version 2 keeps its generators; new ones wear unevenly.
+            kinds = {settings['kind'] for spec in doc['layers']
+                     for settings in (spec.get('mask'), *spec.get('mask_effects', ())) if settings}
+            self.assertEqual(kinds & {'CHIPS', 'EDGE_WEAR', 'WORN_EDGES'},
+                             {'CHIPS', 'EDGE_WEAR'} if version == 2 else {'WORN_EDGES'})
+        self.assertEqual(document.build(state, construction)['version'], document.VERSION)
 
 
 if __name__ == '__main__':

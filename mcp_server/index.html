@@ -74,9 +74,9 @@ Keep your session token in your client's connection settings. Never paste it int
 <figure>
 <h2>Pair your local add-on</h2>
 <ol>
-<li><strong>Open the workshop</strong><p>Install the <a href="https://openpainter.dev/download">free add-on</a> in Blender 5.2+. Open the Assistant sidebar and expand Material Workshop.</p></li>
-<li><strong>Connect this session</strong><p>Allow online access in Blender. Choose what the assistant may do: edit one texture set, set up the scene, see its previews. Click Connect MCP, then Copy Token.</p></li>
-<li><strong>Set up your AI client</strong><p>Add the endpoint and paste the token into the client’s private bearer field. Ask the assistant to run <code>connection_status</code>.</p></li>
+<li><strong>Open the workshop</strong><p>Install the <a href="https://openpainter.dev/download">free add-on</a> in Blender 5.2+. Open the Assistant sidebar: Connect an AI Assistant is its first panel.</p></li>
+<li><strong>Connect this session</strong><p>Allow online access in Blender. Choose what the assistant may do: edit one texture set, set up the scene, see its previews. Click Start a Session, pick your assistant and click Copy Setup.</p></li>
+<li><strong>Set up your AI client</strong><p>Paste the setup where the panel says: a terminal for Claude Code and Codex, the connector settings for Claude, a settings file for Cursor, VS Code, Gemini CLI and Zed. Any other client takes the endpoint and the key as a private bearer token. Ask the assistant to run <code>connection_status</code>.</p></li>
 <li {{hosted}}><strong>Approve your session</strong><p>Open the returned link on openpainter.dev and check the code. Only approve a session you started. Run <code>connection_status</code> again to confirm. Never paste the Blender token into a website or chat.</p></li>
 <li><strong>Work locally</strong><p>Watch the layers change in Blender. Disconnect when you finish. A session ends after two idle hours or eight hours total.</p></li>
 </ol>

@@ -36,7 +36,7 @@ NOISES = {
     "RUNOFF_TRAILS": "Finite downward trails with varied length and taper",
     "GRUNGE_HEAVY": "High-contrast clustered surface variation",
     "GRUNGE_SPOTS": "Irregular spots with soft breakup",
-    "GRUNGE_SCRATCHES": "Randomly oriented finite scratch segments",
+    "GRUNGE_SCRATCHES": "Short straight sticks of one width, one to a cell",
     "GRUNGE_STREAKS": "Broken directional streaks",
     "GRUNGE_DIRT": "Clouded grime with fine variation",
     "GRUNGE_DUST": "Sparse fine particulate coverage",
@@ -77,8 +77,8 @@ FILLS = {
     "CHECKER": "Alternating checker squares",
     "STRIPES": "Parallel bands with configurable width",
     "DOTS": "Regular round dots",
-    "SCRATCHES": "Random finite surface scratch segments",
-    "DIRECTIONAL_SCRATCHES": "Aligned finite surface scratch segments",
+    "SCRATCHES": "Short straight sticks of one width, one to a cell. Fine Scratches looks like handling",
+    "DIRECTIONAL_SCRATCHES": "Short parallel sticks of one width. Drag Scratches looks like dragging",
     "CRACKS": "Cell-boundary fracture lines",
     "FIBERS": "Uneven elongated directional fibers",
     "FINGERPRINTS": "Warped nested fingerprint ridges in sparse elliptical patches",
@@ -86,6 +86,8 @@ FILLS = {
     "SMUDGES": "Soft uneven stretched handling marks",
     "VEINS": "Warped branching mineral veins at several scales",
     "TAPERED_SCRATCHES": "Sparse curved abrasion with pressure-tapered ends and variable depth",
+    "FINE_SCRATCHES": "Long hairline scratches in loose bundles that cross, most of them faint and a few deep",
+    "DRAG_SCRATCHES": "Long hairline scratches from dragging one way, most of them faint and a few deep",
     "FINE_FISSURES": "Open branching surface fissures with tapered tips, without cell outlines",
     "FRACTURED_PAINT": "Sharp irregular paint fragments with chipped boundaries and varied sizes",
 }
@@ -103,6 +105,41 @@ ALIASES = {
     "RANDOM_SCRATCHES": "SCRATCHES", "BRUSHED": "BRUSHED_METAL_LINES",
     "MACHINING": "MACHINING_LINES",
 }
+# The texels one cell needs before a pattern's marks are about a texel wide. Thinner ones are
+# caught by one texel and missed by the next: scratches, pores and creases fall apart into dots.
+# Patterns not listed here are noise, which reads as grain from two texels a cell. The ``FILTERED``
+# ones never fall apart: under the number given here their lines run together into a haze.
+MARK_TEXELS = {
+    "RUST_FLAKES": 10, "FABRIC_WEAVE": 7, "DUST_SPECKLES": 6, "GRUNGE_DUST": 6, "WOOD_PORES": 11,
+    "GRID": 12, "TILE_PATTERN": 12, "BRICK_PATTERN": 12, "HEX_PATTERN": 12,
+    "SCRATCHES": 12, "GRUNGE_SCRATCHES": 12, "DIRECTIONAL_SCRATCHES": 14, "VEINS": 22,
+    "CRACKS": 28, "GRUNGE_CRACKS": 28, "LEATHER_GRAIN": 28, "TAPERED_SCRATCHES": 30,
+    "SWIRLS": 36, "FINE_FISSURES": 36, "RUNOFF_TRAILS": 36,
+    "FINE_SCRATCHES": 14, "DRAG_SCRATCHES": 14, "FINGERPRINTS": 56,
+}
+
+
+# Patterns that draw a mark thinner than a texel as a fainter one, so they need the texel's size.
+FILTERED = frozenset({"FINE_SCRATCHES", "DRAG_SCRATCHES"})
+# How far from its middle such a mark reaches at least, in texels. At 1 its brightness swings by half
+# between the middle of a texel and the border of two, and a line that crosses them slowly is a row
+# of dashes.
+DRAWN_TEXELS = 1.4
+
+
+def filtered(kind):
+    """Whether a source, named as ``evaluate`` takes it, is drawn for the texel."""
+    key = str(kind).strip().upper().replace("-", "_").replace(" ", "_")
+    return ALIASES.get(key, key) in FILTERED
+
+
+def texels_per_cell(kind, black=0.0):
+    """How many texels one cell of a pattern needs before a texture can show its marks.
+
+    A ``FILTERED`` mark thinner than a texel is fainter by as much, about 0.018 for each texel of
+    a cell. A mask that cuts the faint ones away at ``black`` leaves something only of wider ones.
+    """
+    return MARK_TEXELS.get(kind, 2) + (55 * float(black) if kind in FILTERED else 0)
 
 
 _HASH_SCALE = np.float32(1.0 / 4294967296.0)
@@ -228,6 +265,93 @@ def _perlin(x, y, seed):
                      _gradient(ix1, iy, dx - 1, dy, seed), fade_x),
                 _mix(_gradient(ix, iy1, dx, dy - 1, seed),
                      _gradient(ix1, iy1, dx - 1, dy - 1, seed), fade_x), fade_y)
+
+
+def _hash3(a, b, c, seed):
+    """Hash of three uint32 lattice coordinates."""
+    with np.errstate(over="ignore"):
+        h = a * np.uint32(374761393) + b * np.uint32(668265263) + c * np.uint32(3266489917)
+        h = h + np.uint32(((int(seed) & 0xFFFFFFFF) * 2246822519) & 0xFFFFFFFF)
+        h = (h ^ (h >> np.uint32(13))) * np.uint32(1274126177)
+        return h ^ (h >> np.uint32(16))
+
+
+def _perlin3(x, y, z, seed):
+    """Gradient noise in space: the same on both sides of a UV seam or a sharp edge."""
+    corner = [np.floor(axis) for axis in (x, y, z)]
+    dx, dy, dz = x - corner[0], y - corner[1], z - corner[2]
+    with np.errstate(invalid="ignore"):
+        ix, iy, iz = (axis.astype(np.int64).astype(np.uint32) for axis in corner)
+
+    def lean(i, j, k):
+        h = _hash3(ix + np.uint32(i), iy + np.uint32(j), iz + np.uint32(k), seed) >> np.uint32(28)
+        px, py, pz = dx - i, dy - j, dz - k
+        # One of the twelve directions to the middle of a cube's edge.
+        first = np.where(h < 8, px, py)
+        second = np.where(h < 4, py, np.where((h == 12) | (h == 14), px, pz))
+        return np.where(h & 1, -first, first) + np.where(h & 2, -second, second)
+
+    fade_x, fade_y, fade_z = _fade(dx), _fade(dy), _fade(dz)
+    planes = [_mix(_mix(lean(0, 0, k), lean(1, 0, k), fade_x),
+                   _mix(lean(0, 1, k), lean(1, 1, k), fade_x), fade_y) for k in (0, 1)]
+    return _mix(planes[0], planes[1], fade_z)
+
+
+def _shards3(x, y, z, seed):
+    """A random number for each of the irregular polygons, about a cell wide, that fill space."""
+    corner = [np.floor(axis - np.float32(0.5)) for axis in (x, y, z)]
+    dx, dy, dz = x - corner[0], y - corner[1], z - corner[2]
+    with np.errstate(invalid="ignore"):
+        ix, iy, iz = (axis.astype(np.int64).astype(np.uint32) for axis in corner)
+    nearest, winner = np.full(np.shape(x), 9, np.float32), np.zeros(np.shape(x), np.uint32)
+    for i, j, k in np.ndindex(2, 2, 2):
+        h = _hash3(ix + np.uint32(i), iy + np.uint32(j), iz + np.uint32(k), seed)
+        # Its middle lies a fifth to four fifths into the cell: a cell further off is not nearer.
+        px, py, pz = ((h >> np.uint32(shift) & np.uint32(1023)).astype(np.float32) * np.float32(0.6 / 1023)
+                      + np.float32(0.2) for shift in (0, 10, 20))
+        away = (dx - i - px) ** 2 + (dy - j - py) ** 2 + (dz - k - pz) ** 2
+        closer = away < nearest
+        nearest, winner = np.where(closer, away, nearest), np.where(closer, h, winner)
+    with np.errstate(over="ignore"):
+        h = winner * np.uint32(2654435769)
+        h = (h ^ (h >> np.uint32(15))) * np.uint32(2246822519)
+        h = h ^ (h >> np.uint32(13))
+    return (h >> np.uint32(8)).astype(np.float32) * np.float32(2 ** -24)
+
+
+def wear_noise(x, y, z, seed):
+    """Zones that are handled or left alone, and noise one, a half and a quarter of a cell wide."""
+    x, y, z = (np.asarray(axis, np.float32) for axis in (x, y, z))
+    zones = 0.68 * _perlin3(x * 0.13, y * 0.13, z * 0.13, seed + 1)
+    zones += 0.32 * _perlin3(x * 0.29 + 5.3, y * 0.29 - 2.1, z * 0.29 + 9.7, seed + 2)
+    return (zones, _perlin3(x, y, z, seed + 3),
+            _perlin3(x * 2.03 + 13.1, y * 2.03 - 7.7, z * 2.03 + 3.9, seed + 4),
+            _perlin3(x * 4.1 - 6.3, y * 4.1 + 17.3, z * 4.1 - 11.9, seed + 5))
+
+
+def wear_breakup(x, y, z, seed, noise=None):
+    """How much a place on a model is rubbed: about evenly spread over 0 to 1, without a hard border.
+
+    Hands and holsters do not nibble: it varies from stretch to stretch, several cells long. It is
+    read at the position on the model, so it continues around the edge it sits on.
+    """
+    zones, one, two, four = noise or wear_noise(x, y, z, seed)
+    return _smooth(-0.33, 0.33, 0.75 * zones + 0.16 * one + 0.07 * two + 0.04 * four)
+
+
+def wear_flakes(x, y, z, seed, noise=None):
+    """How easily a coat breaks off at a place on a model: about evenly spread over 0 to 1.
+
+    It breaks in flakes, a cell and a third of a cell wide, whose outlines are torn: the same
+    noise that says where a model is handled pushes the polygons they are cut from about.
+    """
+    zones, one, two, four = noise or wear_noise(x, y, z, seed)
+    a = x + 0.6 * (one + 0.3 * four)
+    b = y + 0.6 * (0.8 * two - 0.3 * four)
+    c = z + 0.6 * (0.7 * (two - one) + 0.3 * four)
+    large = _shards3(a * 0.8, b * 0.8, c * 0.8, seed + 7)
+    small = _shards3(a * 2.6 + 5.7, b * 2.6 + 1.3, c * 2.6 - 4.9, seed + 8)
+    return _smooth(-0.45, 0.45, 0.62 * zones + 0.42 * (large - 0.5) + 0.30 * (small - 0.5) + 0.20 * four)
 
 
 def _simplex(x, y, seed):
@@ -368,6 +492,73 @@ def _tapered_scratches(x, y, seed, width=0.024, density=0.34):
     return result
 
 
+def _hairlines(x, y, seed, crossing=True, texel=0.0):
+    """Long scratches in lanes: nine sets of lanes, each lane cut into slots with one scratch.
+
+    A scratch stays in its own lane and slot, so a texel looks at one per set instead of at its
+    neighbours, and it may be several cells long. Real ones come in bundles, dig in quickly and
+    lift off slowly, keep their width, and most of them hardly mark the surface: depth falls off
+    steeply. What digs in deep soon stops, so the longest are faint. Long deep ones look drawn,
+    and give away that the pattern runs on from one part of a model to the next.
+
+    ``texel`` is the width of a texel in cells, or one for each of ``x``. A scratch thinner than
+    that is drawn as wide as a texel and fainter by as much, which is what a texel sees of it: read
+    at one point of each texel it would fall apart into dots.
+    """
+    result = np.zeros(np.shape(x), np.asarray(x).dtype)   # in row order whatever the input's is
+    marks = result.reshape(-1)
+    least = np.maximum(np.float32(DRAWN_TEXELS) * np.asarray(texel, np.float32), np.float32(1e-5))
+    # Nothing drags perfectly straight, and what drags together bends together. A little: bent
+    # more, scratches look like hairs.
+    px = x + _perlin(x * 0.13, y * 0.13, seed + 5) * 0.3 + _perlin(x * 0.7, y * 0.7, seed + 6) * 0.03
+    py = y + _perlin(x * 0.13, y * 0.13, seed + 7) * 0.3 + _perlin(x * 0.7, y * 0.7, seed + 8) * 0.03
+    for k in range(9):
+        lean = float(_hash(np.float32(k), np.float32(3), seed + 2)) - 0.5
+        # Along v, more or less: closer together they look combed. Unless all drag one way, three
+        # sets cross the others, each in its own sixth of a turn: left to chance they meet at
+        # right angles, which looks like a grid.
+        angle = np.float32(lean * (1.7 if k % 3 else 1.0) + (0.0 if k % 3 else (k // 3 - 1) * 1.05)
+                           if crossing else lean * 0.16)
+        cos, sin = np.cos(angle), np.sin(angle)
+        along, across = py * cos + px * sin, px * cos - py * sin
+        lanes = np.float32(1.6 + 1.1 * (k % 4))  # per cell: coarse and fine sets
+        lane_x = across * lanes + np.float32(k * 7.37)
+        lane = np.floor(lane_x)
+        slot_length = 2 + 5 * _hash(lane, np.float32(k), seed + 11)
+        slot_y = along / slot_length + _hash(lane, np.float32(k), seed + 12) * 19
+        slot = np.floor(slot_y)
+        middle = 0.2 + 0.6 * _hash(lane, slot, seed + 81 + k)
+        away = np.abs(lane_x - lane - middle)
+        # The widest scratch reaches this far from its middle: most texels lie beyond it.
+        near = np.flatnonzero(away < np.maximum(np.float32(0.0257), least) * lanes)
+        lane, slot, slot_y, slot_length, along, away = (
+            np.ravel(field)[near] for field in (lane, slot, slot_y, slot_length, along, away))
+        # Whole scratches come and go together: a bundle here, clean surface there.
+        bundle = _value(lane / lanes * 0.45 + np.float32(k * 3.1),
+                        slot * slot_length * 0.45 + np.float32(k * 5.7), seed + 9)
+        there = np.flatnonzero(_hash(lane, slot, seed + 121 + k) < _smooth(0.3, 0.75, bundle))
+        near = near[there]
+        lane, slot, slot_y, slot_length, along, away = (
+            field[there] for field in (lane, slot, slot_y, slot_length, along, away))
+        size = _hash(lane, slot, seed + 21 + k)
+        length = 0.1 + 0.9 * size * size
+        t = (slot_y - slot - _hash(lane, slot, seed + 41 + k) * (1 - length)) / length
+        t = np.where(_hash(lane, slot, seed + 101 + k) > 0.5, t, 1 - t)
+        press = _smooth(0, 0.1, t) * (1 - _smooth(0.55, 1, t))
+        force = _hash(lane, slot, seed + 61 + k)
+        force = force * force
+        cells = length * slot_length
+        depth = ((0.1 + 0.9 * force * force) * (0.35 + 0.65 * np.minimum(cells / 0.8, 1))
+                 * (1 - 0.7 * _smooth(1.1, 3, cells)))
+        width = 0.016 * (0.5 + 1.1 * depth) * (0.75 + 0.25 * press)
+        drawn = np.maximum(width, least if least.ndim == 0 else np.ravel(least)[near])
+        line = (1 - _smooth(0.15, 1, away / (drawn * lanes))) * (width / drawn)
+        # A light touch skips over the surface.
+        grip = _smooth(0.25, 0.55, _value(along * 3, lane + k * 31, seed + 13) + 1.5 * depth)
+        marks[near] = np.maximum(marks[near], line * press * depth * grip)
+    return result
+
+
 def _fine_fissures(x, y, seed, width=0.022, density=0.62):
     """Short branched fractures instead of a complete closed Voronoi network.
 
@@ -450,6 +641,8 @@ def evaluate(kind, u, v, seed=1, scale=8, **params):
 
     Standard parameters: angle (degrees), width, density, octaves, persistence,
     anisotropy, warp, value. Pattern scale counts repetitions per coordinate unit.
+    ``texel`` is the width of a texel in coordinate units (a number, or an array like ``u``),
+    which the ``FILTERED`` patterns draw their thin marks for; 0 reads them at the exact point.
     Unknown sources fail explicitly instead of silently substituting a noise.
     """
     try:
@@ -539,6 +732,8 @@ def _evaluate(kind, u, v, seed, scale, **params):
     elif key == "TAPERED_SCRATCHES":
         out = _tapered_scratches(x, y, seed, max(float(params.get("width", 0.024)), 1e-5),
                                 np.clip(float(params.get("density", 0.34)), 0, 1))
+    elif key in {"FINE_SCRATCHES", "DRAG_SCRATCHES"}:
+        out = _hairlines(x, y, seed, key == "FINE_SCRATCHES", np.asarray(params.get("texel", 0), np.float32) * scale)
     elif key == "FINE_FISSURES":
         out = _fine_fissures(x, y, seed, max(float(params.get("width", 0.022)), 1e-5),
                             np.clip(float(params.get("density", 0.62)), 0, 1))

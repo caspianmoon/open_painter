@@ -426,9 +426,30 @@ assert engine._document(legacy)['version'] == 1
 assert role(legacy, 'paint').masks[1].procedural == 'GRUNGE_HEAVY'
 assert any(l.id == artist_id for l in legacy.layers)
 engine.apply(legacy, rebuild=True)
-assert engine.recipe_version(legacy) == 2
+assert engine.recipe_version(legacy) == engine.document.VERSION == 3
 assert role(legacy, 'paint').masks[1].procedural == 'WEATHERING_FRONT'
 assert role(legacy, 'water_staining').masks[1].generator == 'RUNOFF'
+
+# So do version 2 folders: their chips stay the generator they were and are still driven.
+second = sets.create(scene, 'Aged with version 2', 512)
+bake_synthetic(second)
+result = engine.prediction(second)
+folder = engine._build(second, engine.document.build(result['state'], result['construction'],
+                                                     seed=second.aging.seed, version=2), second.aging.seed)
+second.aging.folder_id = folder.id
+second.aging.state_data = json.dumps({'version': 1, 'recipe_version': 2})
+engine.apply(second)
+young = role(second, 'paint').masks[0].amount
+second.aging.age_years = 40
+assert engine.recipe_version(second) == 2 and engine._document(second)['version'] == 2
+assert role(second, 'paint').masks[0].generator == 'CHIPS' and role(second, 'paint').masks[0].amount > young
+assert role(second, 'micro_scratching').masks[0].procedural == 'TAPERED_SCRATCHES'
+engine.apply(second, rebuild=True)
+assert engine.recipe_version(second) == 3
+assert role(second, 'paint').masks[0].generator == 'WORN_EDGES'
+assert role(second, 'micro_scratching').masks[0].procedural == 'FINE_SCRATCHES'
+assert not any(mask.source == 'GENERATOR' and mask.generator in {'EDGE_WEAR', 'CHIPS'}
+               for layer in engine.members(second, engine.folder_of(second)) for mask in layer.masks)
 
 open_painter.unregister()
 print("MATERIAL_AGING_PASS", flush=True)

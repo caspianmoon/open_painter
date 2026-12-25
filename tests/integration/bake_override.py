@@ -79,7 +79,7 @@ register_map(ts, 'CURVATURE_THIN', old)
 old_pixels = images.pixels(old).copy()
 from open_painter.baking.maps import curvature
 produced = []
-def fake_reach(context, target, kind, radius):
+def fake_reach(context, target, kind, radius, shapes=None):
     image = images.create('temporary reach', 32)
     produced.append(image.name)
     return image

@@ -100,7 +100,7 @@ def make_preview(entry, size=48):
                 (yy+.5)/(size*samples), seed=7, scale=1, density=1)
             rgb = rgb.reshape(size, samples, size, samples).mean(axis=(1,3))
         else:
-            rgb = procedurals.evaluate(value, u, v, seed=7, scale=6)
+            rgb = procedurals.evaluate(value, u, v, seed=7, scale=6, texel=1 / size)
     elif kind == "FILTER":
         gray = .2 + .6 * ((np.sin(u * 16) * np.cos(v * 12)) > 0)
         source = np.stack((u, gray, v), axis=-1).astype(np.float32)

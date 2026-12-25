@@ -155,7 +155,7 @@ def undo_steps():
     bpy.ops.ed.undo()
     bindings = by_label()
     assert abs(get(bindings["Oxide Coverage"]) - state["before"]["coverage"]) < 1e-6
-    assert abs(bindings["Oxide Coverage"].members[0][0].amount - .1) < 1e-6, "undo restored the member"
+    assert abs(bindings["Oxide Coverage"].members[0][0].amount - (1 - state["before"]["coverage"])) < 1e-6, "undo restored the member"
     assert abs(get(bindings["Casting Roughness"]) - .2) < 1e-6
     bpy.ops.ed.undo()
     bindings = by_label()

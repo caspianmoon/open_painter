@@ -1,6 +1,6 @@
 """Stable on-disk identifiers and ownership markers."""
 
-VERSION = "0.19.0"
+VERSION = "0.20.0"
 # Keep the first five enum positions stable for existing .blend projects.
 BLEND_ITEMS = [
     (key, label, "")
@@ -37,6 +37,14 @@ CHANNEL_LABELS = dict(
 )
 CHANNEL_ITEMS = [(c, CHANNEL_LABELS[c], "") for c in CHANNELS]
 RESOLUTIONS = [(str(n), str(n), f"{n} × {n} pixels") for n in (512, 1024, 2048, 4096, 8192)]
+# The most cells a pattern may repeat across one UV tile, or per scene unit when it is triplanar.
+# A prop at real size is a fraction of a unit across: half a millimetre of grain is 2,000 cells.
+PATTERN_CELLS = 100_000
+# Generators that read the baked edge maps (or live edges): Edge Size and Edge Width shape them.
+EDGE_GENERATORS = frozenset({"EDGE_WEAR", "WORN_EDGES", "CHIPS"})
+# Generators that break up over the surface instead of over the texture. They depend on where the
+# mesh is, like a triplanar pattern, and continue around a UV seam or a sharp edge.
+SURFACE_GENERATORS = frozenset({"WORN_EDGES"})
 DEFAULTS = {
     "BASE_COLOR": (0.5, 0.5, 0.5, 1),
     "ROUGHNESS": (0.5, 0.5, 0.5, 1),

@@ -67,7 +67,8 @@ def main():
             # Every Blender runs under the memory guard: a runaway test must not take the machine down.
             cap = max(args.cap_gb, MEMORY_CAPS_GB.get(name, 0.0))
             cmd = [sys.executable, str(ROOT / 'scripts/run_guarded.py'), '--cap-gb', str(cap),
-                   '--start-gb', '3', '--wait-seconds', '120', '--',
+                   '--start-gb', '3', '--wait-seconds', '120',
+                   '--timeout-seconds', '480' if name == 'native_sustained_ui.py' else '300', '--',
                    args.blender, '--factory-startup', '--python-exit-code', '1']
             if args.gpu_backend:
                 cmd += ['--gpu-backend', args.gpu_backend]
@@ -76,8 +77,7 @@ def main():
             if gui:
                 cmd += ['--', '-ApplePersistenceIgnoreState', 'YES']
             with (out / (name + '.log')).open('w') as log:
-                result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=log,
-                                        stderr=subprocess.STDOUT, timeout=120 + (480 if name == 'native_sustained_ui.py' else 300))
+                result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
             item = dict(test=name, exit=result.returncode)
             report['tests'].append(item)
             print(item, flush=True)

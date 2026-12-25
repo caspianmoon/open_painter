@@ -4,6 +4,8 @@ import json
 import math
 import re
 
+from ..constants import PATTERN_CELLS
+
 VERSION = 1
 MAX_BYTES = 256 * 1024
 MAX_COMMANDS = 64
@@ -40,7 +42,7 @@ LAYER_FIELDS = dict(name=NAME, visible=BOOL, opacity=UNIT, effect_semantic=SEMAN
                     group_mode=enum("ISOLATED", "PASSTHROUGH"), cache_mode=enum('LIVE', 'CACHED'))
 CHANNEL_FIELDS = dict(enabled=BOOL, opacity=UNIT, value=UNIT, color=array(4, UNIT),
                       procedural=dict(type="string", maxLength=80),
-                      procedural_scale=number(.01, 512), procedural_seed=SEED,
+                      procedural_scale=number(.001, PATTERN_CELLS), procedural_seed=SEED,
                       procedural_detail=number(0, 2), procedural_height=number(-1, 1),
                       projection=enum("UV", "TRIPLANAR"),
                       scale=array(2, number(.001, 512)), offset=array(2, number(-100, 100)),
@@ -49,13 +51,13 @@ MASK_FIELDS = dict(name=NAME, enabled=BOOL, operation=COMBINE, invert=BOOL,
                    period_m=number(.000001, 100), chip_radius_m=number(.000001, 10),
                    black=UNIT, white=UNIT, strength=UNIT, amount=UNIT,
                    contrast=number(.01, 20), edge_width=number(.05, 1),
-                   edge_size=number(0, 3), noise_scale=number(1, 512),
+                   edge_size=number(0, 3), noise_scale=number(.001, PATTERN_CELLS),
                    noise_strength=UNIT, seed=SEED,
                    projection=enum("UV", "TRIPLANAR"), scale=array(2, number(.001, 512)),
                    offset=array(2, number(-100, 100)), rotation=number(-100, 100),
                    triplanar_hardness=number(1, 64),
                    procedural=dict(type="string", minLength=1, maxLength=80),
-                   generator=enum("EDGE_WEAR", "DIRT", "DUST", "CAVITY_DIRT", "RUST",
+                   generator=enum("EDGE_WEAR", "WORN_EDGES", "DIRT", "DUST", "CAVITY_DIRT", "RUST",
                                   "RELIEF_WEAR", "RELIEF_CAVITY", "RELIEF_AO",
                                   "CHIPS", "SCRATCHES", "DRIPS", "RUNOFF", "NOISE", "WORLD_NORMAL",
                                   "POSITION", "THICKNESS", "OBJECT_NORMAL", "MATERIAL_ID",
@@ -195,6 +197,10 @@ SCHEMA = object_schema(dict(version=dict(type="integer", const=VERSION),
 
 class AuthoringError(ValueError):
     """An actionable rejected proposal; no authoring side effects."""
+
+
+class SizeUnknown(AuthoringError):
+    """Real sizes were asked for before anyone said how large the model really is."""
 
 
 def check(value, spec, path="proposal"):

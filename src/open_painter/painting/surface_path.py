@@ -284,25 +284,47 @@ def rebuild(stroke, ts, definition, radius):
     return length
 
 
-def surface(ts):
-    """Nearest-surface lookup over the evaluated meshes of the set."""
-    from mathutils.bvhtree import BVHTree
+class Surface:
+    """Nearest-surface lookup over the evaluated meshes of a set.
 
-    from ..geometry.snapshots import targets
+    ``found`` keeps the mesh and the face of every answer, and ``labels`` each mesh's face flags
+    whose name starts with ``prefix``, so a caller can tell on which parts its points landed.
+    """
 
-    trees = []
-    with targets(ts) as found:
-        for target in found:
-            triangles = target["tri_vertices"]
-            tree = BVHTree.FromPolygons(target["positions"].tolist(), triangles.tolist())
-            trees.append((tree, target["tri_polygons"].copy()))
+    def __init__(self, ts, prefix=None):
+        from mathutils.bvhtree import BVHTree
 
-    def nearest(point):
+        from ..geometry.snapshots import targets
+
+        self.trees, self.labels, self.found = [], [], []
+        with targets(ts) as found:
+            for target in found:
+                triangles = target["tri_vertices"]
+                tree = BVHTree.FromPolygons(target["positions"].tolist(), triangles.tolist())
+                self.trees.append((tree, target["tri_polygons"].copy()))
+                self.labels.append(self._flags(target["mesh"], prefix) if prefix else {})
+
+    @staticmethod
+    def _flags(mesh, prefix):
+        flags = {}
+        for attribute in mesh.attributes:
+            kind = attribute.domain, attribute.data_type
+            if attribute.name.startswith(prefix) and kind == ("FACE", "BOOLEAN"):
+                values = np.empty(len(mesh.polygons), bool)
+                attribute.data.foreach_get("value", values)
+                flags[attribute.name] = values
+        return flags
+
+    def __call__(self, point):
         best = None
-        for tree, polygons in trees:
+        for mesh, (tree, polygons) in enumerate(self.trees):
             at, normal, index, distance = tree.find_nearest(point)
             if at is not None and (best is None or distance < best[3]):
-                best = (at, normal, int(polygons[index]), distance)
+                best, where = (at, normal, int(polygons[index]), distance), mesh
+        if best is not None:
+            self.found.append((where, best[2]))
         return best
 
-    return nearest
+
+def surface(ts, prefix=None):
+    return Surface(ts, prefix)

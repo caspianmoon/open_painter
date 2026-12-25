@@ -2,7 +2,7 @@
 
 from .metrics import measured
 from .resource_keys import image_key
-from .dependencies import map_dependencies
+from .dependencies import map_dependencies, reads_place
 
 import numpy as np
 
@@ -89,7 +89,9 @@ def _stack_signature(ts, layer, geometry_cache):
                      (getattr(mask, "detail_radius", 2.0), getattr(mask, "detail_height_strength", 1.0),
                       getattr(mask, "detail_normal_strength", 1.0), getattr(mask, "detail_fine", .6),
                       ts.edit_serial) if anchors else None,
-                     _live_field_identity(ts, mask) if getattr(mask, "edge_source", "BAKED") == "LIVE" else None)
+                     _live_field_identity(ts, mask) if getattr(mask, "edge_source", "BAKED") == "LIVE" else None,
+                     (getattr(geometry_cache, "geometry_stamp", None), ts.bake.mean_curvature_distance)
+                     if mask.source == "GENERATOR" and reads_place(mask) else None)
         elif mask.source == "PROCEDURAL":
             from .material_space import identity, enabled
             extra = (mask.procedural, mask.noise_scale, mask.seed, mask.projection,

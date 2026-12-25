@@ -39,6 +39,9 @@ def resolution_changed(self, context):
     # Texel size moved: physical filter radii resolve to new texel counts (0.9.5).
     from ..evaluation import physical
     physical.sync(self)
+    # An assistant's decals are drawn for the texels under them.
+    from ..studio import artwork
+    artwork.refit(self)
 
 
 def backend_changed(self, context):
@@ -58,6 +61,8 @@ def backend_changed(self, context):
     except ValueError as exc:
         from ..utils.logging import logger
         logger.error('CPU reference material: %s', exc)
+    from ..evaluation.shader_preview import retire
+    retire(self.id_data, self)
 
 
 class OP_Assignment(bpy.types.PropertyGroup):
@@ -92,6 +97,8 @@ class OP_TextureSet(bpy.types.PropertyGroup):
     director_locks: bpy.props.StringProperty(default="[]", description="Protected authoring paths")
     director_history: bpy.props.StringProperty(default="[]", description="Bounded Material Director change receipts")
     material_state_data: bpy.props.StringProperty()
+    # An older file whose mesh could not be measured on load: see ``physical.keep_sizes``.
+    sizes_pending: bpy.props.BoolProperty(options={"HIDDEN"})
     id: bpy.props.StringProperty()
     name: bpy.props.StringProperty(default="Texture Set")
     resolution: bpy.props.EnumProperty(items=RESOLUTIONS, default="2048", update=resolution_changed)

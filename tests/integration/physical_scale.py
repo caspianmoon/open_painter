@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 from time import monotonic
+from unittest.mock import patch
 
 import bpy
 import numpy as np
@@ -84,15 +85,94 @@ assert abs(t['scale'] / m['scale'] - 4) < 1e-3, 'four times the tile size: four 
 assert abs(m['blur'] / t['blur'] - 4) < 1e-3, 'the same 2 cm covers four times fewer texels on the truck'
 assert abs(m['blur'] - .02 / physical.texel_size(mug)) < 1e-3
 assert abs(m['warp'] - .01 / physical.texel_size(mug)) < 1e-3 and abs(m['warp_noise'] - mug_density / .25) < 1e-3
-assert abs(t['mask'] / m['mask'] - 4) < 1e-3 or (m['mask'] >= 512 or t['mask'] >= 512), 'generator noise follows too'
+assert abs(t['mask'] / m['mask'] - 4) < 1e-3 and abs(m['mask'] - mug_density / .002) < .01, 'generator noise follows too'
 print('PHYSICAL_SCALE_RESOLVE_OK', flush=True)
 
 # Triplanar cells are world-sized already: repeats per world unit, independent of density.
 prop = stack.channel_for(next(l for l in mug.layers if l.id == mug_layer), 'BASE_COLOR')
 prop.projection = 'TRIPLANAR'
 assert abs(prop.procedural_scale - 1 / .1) < 1e-6
-prop.projection = 'UV'
+prop.feature_size = .0005
+assert abs(prop.procedural_scale - 2000) < .1, 'half a millimetre of grain on a prop at real size'
+prop.projection, prop.feature_size = 'UV', .1
 assert abs(prop.procedural_scale - mug_density / .1) < 1e-3
+# A mask's procedural can be triplanar. Its other sources break up in UV space, and stay sized to
+# the tile when the mask still names the projection of the pattern it had before.
+grain = next(l for l in mug.layers if l.id == mug_layer).masks.add()
+grain.id, grain.source, grain.procedural = new_id(), 'PROCEDURAL', 'FBM'
+grain.projection, grain.units, grain.feature_size = 'TRIPLANAR', 'PHYSICAL', .001
+assert abs(grain.noise_scale - 1000) < .1, grain.noise_scale
+grain.source = 'NOISE'
+assert abs(grain.noise_scale - mug_density / .001) < .1, (grain.noise_scale, mug_density / .001)
+physical.lock(mug)
+assert abs(grain.feature_size - .001) < 1e-6, 'locking reads the size the same way'
+stack_layer = next(l for l in mug.layers if l.id == mug_layer)
+stack_layer.masks.remove(len(stack_layer.masks) - 1)
+
+# A pattern may be coarser than a cell to the unit: stains on something ten units long.
+for _ in range(3):
+    stack_layer.masks.add()
+stains, fine, soft = list(stack_layer.masks)[-3:]
+for each, size in ((stains, 4.), (fine, .0005), (soft, .05)):
+    each.id, each.source, each.procedural = new_id(), 'PROCEDURAL', 'GRUNGE_MEDIUM'
+    each.projection, each.units, each.feature_size = 'TRIPLANAR', 'PHYSICAL', size
+soft.source = 'NOISE'
+prop.feature_size = mug_density / 900
+
+
+def cells():
+    return stains.noise_scale, fine.noise_scale, soft.noise_scale, prop.procedural_scale
+
+
+assert np.allclose(cells(), (.25, 2000, mug_density / .05, 900), rtol=1e-4), cells()
+# A file from before format 4 was seen with at least one cell and at most 512, and with noise
+# under a triplanar mask counted to the unit. It keeps those cells, and its sizes say so.
+project = scene.open_painter
+project.format_version = 3
+cache._migrate_angles(project)
+assert np.allclose(cells(), (.25, 2000, mug_density / .05, 900), rtol=1e-4), 'saved with these cells, so seen with them'
+project.format_version = 3
+stains.noise_scale, fine.noise_scale, soft.noise_scale, prop.procedural_scale = 1, 512, 20, 512   # what it stored
+next(l for l in truck.layers if l.id == truck_layer).masks[0].noise_scale = 512
+cache._migrate_angles(project)
+for _ in range(2):
+    assert np.allclose(cells(), (1, 512, 20, 512), rtol=1e-4), cells()
+    physical.sync(mug)
+sizes = stains.feature_size, fine.feature_size, soft.feature_size, prop.feature_size
+assert np.allclose(sizes, (1, 1 / 512, mug_density * .05, mug_density / 512), rtol=1e-4), sizes
+assert abs(values(truck, truck_layer)['scale'] - t['scale']) < 1e-3, 'a size within those bounds was rewritten'
+assert abs(values(truck, truck_layer)['mask'] - 512) < 1e-2, 'the other sets of the file are upgraded too'
+fine.feature_size = .0005
+cache._migrate_angles(project)
+assert abs(fine.noise_scale - 2000) < .1, 'a file of the current format was changed'
+# The file may open with its mesh out of the view, where nothing can be measured. The sizes are
+# put right as soon as it can be, and nothing changes in the look until then or by it.
+for each, size in ((stains, 4.), (fine, .0005), (soft, .05)):
+    each.feature_size = size
+prop.feature_size = mug_density / 900
+stains.noise_scale, fine.noise_scale, soft.noise_scale, prop.procedural_scale = 1, 512, 20, 512
+home = mug_object.users_collection[0]
+home.objects.unlink(mug_object)
+bpy.context.view_layer.update()
+physical.forget()   # as in the Blender that opens it
+project.format_version = 3
+cache._migrate_angles(project)
+assert mug.sizes_pending and not truck.sizes_pending, (mug.sizes_pending, truck.sizes_pending)
+physical.sync(mug)
+assert mug.sizes_pending and np.allclose(cells(), (1, 512, 20, 512), rtol=1e-4), cells()
+home.objects.link(mug_object)
+bpy.context.view_layer.update()
+for _ in range(2):
+    physical.sync(mug)
+    assert not mug.sizes_pending and np.allclose(cells(), (1, 512, 20, 512), rtol=1e-4), cells()
+sizes = stains.feature_size, fine.feature_size, soft.feature_size, prop.feature_size
+assert np.allclose(sizes, (1, 1 / 512, mug_density * .05, mug_density / 512), rtol=1e-4), sizes
+for _ in range(3):
+    stack_layer.masks.remove(len(stack_layer.masks) - 1)
+prop.feature_size = .1
+for ts, layer_id in ((mug, mug_layer), (truck, truck_layer)):
+    next(l for l in ts.layers if l.id == layer_id).masks[0].feature_size = .002
+print('PHYSICAL_SCALE_OLDER_FILE_OK', flush=True)
 
 # Resolution moves the texel size: the 2 cm blur becomes twice the texels at 1024.
 before = m['blur']
@@ -181,4 +261,9 @@ assert abs(rust_prop.procedural_scale - truck_density / rust_prop.feature_size) 
     (rust_prop.procedural_scale, truck_density / rust_prop.feature_size)
 assert abs(rust_prop.procedural_scale / 24. - 4) < 1e-2, 'the same rust spots are four times as many across the truck'
 print('PHYSICAL_SCALE_PASS', flush=True)
+# Most sets hold no Physical size: opening the file they came in does not measure their meshes.
+unsized = sets.create(scene, 'Unsized', 512)
+with patch.object(physical, 'density', side_effect=AssertionError('measured')):
+    assert not physical.uses(unsized) and physical.keep_sizes(unsized) == 0
+
 open_painter.unregister()

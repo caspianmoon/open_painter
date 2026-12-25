@@ -37,22 +37,35 @@ Bring your own AI client. Discovering the tools is public. Using them with your
 Blender session requires approval from a paid account.
 
 1. In Blender, enable **Preferences › System › Allow Online Access** if it is disabled.
-2. Open **Assistant › Material Workshop** and choose what the assistant may do before
+2. Open **Assistant › Connect an AI Assistant** and choose what the assistant may do before
    you connect. Every option is off by default, and off again for the next session.
 
    | Option | Lets the assistant |
    | --- | --- |
    | (none) | Create swatch files and previews on your computer. |
-   | **Allow edits to this set** | Change the layers, masks and decals of the selected texture set. |
-   | **Allow scene setup** | Also create texture sets on your meshes, name their parts, bake maps and add geometry effects. |
-   | **Share previews** | See the pictures it renders. When off, they stay on your computer. |
+   | **Edit** the selected set | Change the layers, masks and decals of the selected texture set. |
+   | **Set up this scene** | Also create texture sets on your meshes, name their parts, bake maps and add geometry effects. |
+   | **See its renders** | See the pictures it renders. When off, they stay on your computer. |
 
-3. Choose **Connect MCP**. Once connected, use **Copy Token** for a client with
-   bearer authentication, or **Copy Config** for one that accepts a JSON server
-   entry with HTTP headers. Treat this credential like a password. Keep it out of
-   prompts, shared projects, screenshots and source control.
-4. Add a Streamable HTTP server using this URL and set the copied token in the
-   client's private bearer token field.
+3. Choose **Start a Session**. Under **Connect your assistant**, pick your client and
+   choose **Copy Setup**. The panel says where the copied text goes.
+
+   | Client | What Copy Setup gives you |
+   | --- | --- |
+   | Claude Code | Two lines to run in a terminal: one removes the entry of an earlier session, and `claude mcp add --scope user` adds this one for every folder. |
+   | Claude (desktop and web) | The name, address and key for **Customize › Connectors › Add custom connector**. Choose **API key** as sign-in, sent as `Authorization: Bearer`. |
+   | Cursor | A server entry for `~/.cursor/mcp.json`. |
+   | VS Code | A server entry for `.mcp.json` in the workspace. An older VS Code reads `.vscode/mcp.json`, with `servers` in place of `mcpServers`. |
+   | Codex | A line that sets the key as an environment variable (in PowerShell's form on Windows) and a `codex mcp add` command that reads it. Start Codex from the same terminal. |
+   | Gemini CLI | A server entry for `~/.gemini/settings.json`. |
+   | Zed | A `context_servers` entry for Zed's settings. |
+   | Another client | A JSON server entry with the address and an HTTP header. |
+
+   The setup contains this session's key. Treat it like a password. Keep it out of
+   prompts, shared projects, screenshots and source control. **Copy Key** and
+   **Copy JSON** give the key alone and the plain server entry.
+4. For a client that is not listed, add a Streamable HTTP server using this URL and set
+   the copied key in the client's private bearer token field.
 
 ```text
 https://mcp.openpainter.dev/mcp
@@ -68,7 +81,7 @@ custom HTTP headers cannot pair directly. The endpoint alone allows discovery.
    the Blender token. Each account can approve one session at a time.
 6. Ask for `connection_status` again to see the permissions and any job in progress.
    You can revoke relay access in [Account › MCP](https://openpainter.dev/account/mcp).
-7. Choose **Disconnect** when finished. Pairing also ends when you load a file or
+7. Choose **End Session** when finished. Pairing also ends when you load a file or
    close the add-on, after two hours without a request and after eight hours in all.
    Each new connection uses a new token. A session accepts up to 96 renders, exports
    and swatches, and 2000 requests.
@@ -79,8 +92,9 @@ custom HTTP headers cannot pair directly. The endpoint alone allows discovery.
 > posts and worn edges. List its parts first and name them by what they are made of.
 > Work at 1K, show me the front and the back, then export at 4K.
 
-The model needs a UV map. Turn on **Allow scene setup** and **Share previews**.
-An assistant usually works in this order.
+Turn on **Set up this scene** and **See its renders**. A mesh without a UV map can get an
+automatic one. An assistant reads its playbook with `describe_fields` topic `workflow` and
+usually works in this order.
 
 | Step | Tools |
 | --- | --- |
@@ -96,27 +110,164 @@ An assistant usually works in this order.
 - **Parts.** `list_parts` numbers every connected shell of a mesh and reports where it
   sits and how big it is. `tag_parts` names groups of them. Each tag becomes a face
   attribute `op_tag_<name>` that a mask can read, so one texture set can hold paint,
-  rubber, steel and glass without changing its geometry or UVs.
+  rubber, steel and glass without changing its geometry or UVs. With 0.20 a rule's
+  `object` can be a pattern such as `*_Latch*`, and `parts` takes numbers and ranges.
+  A glTF or FBX file often cuts a mesh open along every seam and hard edge. Parts are
+  counted across those cuts, as they were modelled.
+- **UV islands.** When one part holds several materials, `list_parts` with `islands: true`
+  lists the pieces its UV layout is cut into. Artists usually cut it where a panel, a board
+  or a sole ends, so a rule with `islands` gives a tag a clean edge where a box or a facing
+  angle would leave a ragged one.
+- **Copies that share a texture.** Screws, bolts or cartridges often lie exactly on one
+  another in UV space, so one texture serves them all. `create_texture_set` reports that as
+  `uv_shared`. A decal or stroke on one copy shows on every copy.
+- **Real size.** `configure_texture_set` with `metres_per_unit` and `size_source` says how
+  large the model really is and how the assistant knows. `author_material` needs it to build
+  a material at real sizes, such as the growth rings of a wood, and sizes in answers are then
+  in millimetres.
+- **Grain direction.** `add_asset` takes `turn` in degrees, counter-clockwise, on every UV
+  island alike. Where the islands lie at different angles, `author_material` `create_surface`
+  follows the real part: `axis_v` runs along the grain in world directions. Without it, wood
+  runs along the long side of every separate part, and every board is cut from its own place
+  in the log.
+- **Patterns.** A mask with `source: PROCEDURAL` and a named pattern draws grain, scratches or
+  stains. With `projection: TRIPLANAR`, `units: PHYSICAL` and `feature_size` one cell of it is
+  that many scene units wide on the model. `edit_stack` answers under `patterns` with the size
+  each one came out at, and says when it is finer than the set's texels can draw. `source:
+  NOISE` is only soft noise in UV space. A field that a mask's source does not read is
+  refused, with the source to use instead.
+- **Pattern levels.** The patterns do not fill the range from 0 to 1 alike, so a mask's
+  `black` and `white` mean something else on each. `describe_fields` topic `catalogs` lists
+  after every pattern the levels that half, a quarter and a tenth of it lie above. Fine
+  grunge reads `[0.50 0.57 0.63]`: `black: 0.57` with `white: 0.6` shows a quarter of it,
+  with crisp edges. `v` or `u` after the numbers says which way the pattern's lines run.
+  `search_library` finds patterns by name too.
+- **A model's own maps.** With 0.20, `create_texture_set` lists the images the model's own
+  material shows as `model_maps`. A `NORMAL` there holds relief that is not in the mesh:
+  `{op: add_model_maps, id: new:own}` keeps it under every material, and a wear or dirt mask
+  follows it with `detail_normal_anchor: new:own`. With `maps: [BASE_COLOR, ROUGHNESS,
+  METALLIC, NORMAL]` the artist's whole look becomes the bottom layer to go on from; packed
+  roughness and metallic maps are taken apart. An image behind nodes that change it is named
+  and left out, and packing or unwrapping the set makes the maps useless.
+- **Edges and scratches.** With 0.20 the generator `WORN_EDGES` wears an edge in torn flakes
+  that leave stretches of it alone. `amount` is how much of the edges is worn, `contrast` 6
+  to 8 chips a coat and 2 to 2.5 rubs it thin, and `feature_size` with `units: PHYSICAL` is
+  the size of a flake. Two masks with one seed, size and contrast draw the same flakes, so
+  primer with an `amount` 0.05 to 0.1 above that of the bare metal over it shows as a ring.
+  Bake `AO` too: it keeps the wear out of inner corners.
+  `EDGE_WEAR` is an even line, for trim. Handling marks are the patterns `FINE_SCRATCHES` and
+  `DRAG_SCRATCHES`; most of them belong in roughness. The playbook (`describe_fields` topic
+  `workflow`, step 6) gives an assistant the rest.
+- **Smart materials.** With 0.20, `search_library` lists the 50 library materials with
+  their master controls, and `edit_stack` `add_asset` builds one inside a folder exactly as
+  the Layers panel does: `{op: add_asset, id: new:paint, asset: "material:Worn Painted
+  Metal", parent: new:body, controls: {"Paint Color": "#1f1f21", "Chip Amount": 0.16}}`.
+  Tune it later with `{op: set, layer: new:paint, controls: {...}}`. Patterns and relief are
+  fitted to the model's real size; `scale` makes them finer or coarser.
+- **Effects.** An effect such as Dust, Dirt or Edge Wear is one layer, and `search_library`
+  lists the `amount` its mask starts with. That amount is how much of the effect shows: the
+  assistant looks at it after adding it (`render_view` with `mask_layer` and `on_model`
+  draws the mask on the model) and turns it with `{op: set, layer, mask, values: {amount}}`.
+  Dirt that still lies thinly over open faces is confined with the mask's levels:
+  `values: {black: 0.3}` keeps only its strongest places. An effect drawn by patterns, such
+  as Rust or Oil, lists no amount. Raising `black` and `white` of its masks together by 0.03
+  to 0.05 leaves less of it, lowering them more. The layer's opacity thins all of it, which
+  suits a film but not rust.
+- **Automatic UVs.** `create_texture_set` with `unwrap: true` unwraps meshes that have no
+  UV map, along their marked seams or by face angle, and packs them into one layout. A
+  mesh that its seams leave stretched is cut by face angle instead. The layout follows the
+  size the scene shows each object at, so a part scaled as an object gets its share. It
+  reports texel density, how much of the texture is used and UV problems. Hand-made UVs
+  still pack better for a shipped asset. When the model is only a few hundred texels
+  across, the report says what to do: judge a small dense prop in renders no closer than
+  one texel a pixel, and block a larger model in before raising the resolution.
+- **Meshes laid out one by one.** Kit pieces and marketplace props often give every mesh
+  the whole UV square, so in one texture set they overlap. `create_texture_set` says so in
+  one line, and `configure_texture_set` with `pack: true` lays the meshes' islands out
+  together at one texel density. It does that in a new UV map named Open Painter, which the
+  meshes then render with; their own UV maps stay in the file. Pack before the first bake
+  and the first layer.
+- **Stretched UVs.** A box scaled from a cube keeps the cube's layout: every face a
+  square, so its thin edges take most of the texture and detail smears along them.
+  `create_texture_set` names the meshes whose faces get more than 2.5 times the texture
+  one way than the other, on a tenth of their surface or a third of their texture.
+  `configure_texture_set` with `unwrap: true` cuts and flattens those meshes again, keeps
+  the islands of the others and lays all of them out together, in the same new UV map.
+- **Meshes with several materials.** A texture set can texture some of a mesh's material
+  slots, such as the body of a prop whose glass keeps its own material. `list_parts` and
+  `tag_parts` then count only the faces in those slots: a shell that lies wholly in
+  another slot is no part of the set, and one that lies partly in it is measured by its
+  own faces. `pack` and `unwrap` refuse such a mesh, because a new layout would move the
+  UVs of its other materials too.
+- **Checks.** `measure_material` returns `checks`: base color that is too dark or too
+  bright, dim bare metal, metallic that is neither metal nor not (0.3 to 0.7 on a quarter
+  of the surface) and flat roughness. Each names the share of the surface it covers and
+  the masked top-level layers it lies under, such as `It lies under Steel mechanism (79%)`,
+  so the assistant knows which folder to open. Metal under a thin film of grime or dust
+  reads 0.7 to 0.9 and is no finding: tarnish over a whole part has a metallic of 0.8,
+  and a stain leaves that channel off. Dim bare metal is darkened with an oxide layer
+  instead, which is how gun bluing and black oxide are built.
 - **Layers.** `edit_stack` reaches every layer type, channel, mask, filter, text and
-  decal. Decal artwork is drawn from text, rectangles, ellipses and polygons, at the
-  density of the model's texels at 4K. `opacity` makes a decal solid on clear glass, and
-  `glow` makes it emit light, as on a screen.
+  decal. Decal artwork is drawn from text, rectangles, ellipses and polygons, for the
+  texels of the model under it. It is drawn again when the set's resolution changes or an
+  export is larger, unless you painted on its image. `opacity` makes a decal solid on clear
+  glass, and `glow` makes it emit light, as on a screen. When a decal's smallest lettering is under
+  about 8 texels tall at the set's resolution, `edit_stack` answers with a note that names
+  the resolution at which it would read: a picture from a distance only shows it soft.
+  An assistant's decal keeps its place in the scene, not on the object: move the model and
+  the label stays behind. Put the model where it belongs first, or export before you move it.
   The operations of one call apply together or not at all.
+- **Lights.** A decal's `glow` and any layer's emission channel reach the engine: with
+  0.20 the Unreal and Unity Standard presets of `export_textures` write an emission map
+  for a set that emits. The other engine presets always wrote one.
 - **Paint.** `paint_strokes` follows the surface and stores editable vector strokes. It
-  names every stroke that misses the surface and then paints none of them.
+  names every stroke that misses the surface and then paints none of them. With 0.20 it
+  answers with the tagged parts the strokes landed on, and says when they lie where their
+  layer does not show, such as on the back of a sheet.
 - **Pictures.** `render_view` renders the model from any side. Its `map` option shows one
-  finished channel flat in UV space, `baked` one baked map and `mask_layer` where one
-  layer applies.
+  finished channel flat in UV space, `baked` one baked map, `mask_layer` where one
+  layer applies and, with 0.20, `tag` the faces a tag names. A flat picture comes with
+  statistics. Add `on_model: true` to see the same map on the model from any camera,
+  unlit: it shows where on the model a tag, a mask or a bake lands, which the flat picture
+  cannot. Only the edited set's meshes are drawn, and nothing in your scene changes. The
+  map reaches into the gaps between UV islands for the picture, so a UV seam shows no
+  line that the textured model does not have. Faces of those meshes in material slots the
+  set does not texture are drawn as dark glass, so a glass tube or a window does not hide
+  the set's own parts behind it.
 - **Deep stacks and 4K.** `configure_texture_set` picks the evaluator. `LIVE` draws the
-  stack on the GPU and suits most work. `CPU` is slower and needs far less memory. Use it
-  for stacks of about a hundred layers and for 4096 px and up.
+  stack on the GPU and suits most work. It keeps layer results on the GPU, up to a quarter
+  of the computer's memory. `CPU` is slower and needs less: use it for deep stacks at 2048
+  on a computer short of memory, and for 4096 px and up. Resizing a stack of more than
+  eight layers to 4096 picks `CPU` unless the call names an evaluator. A picture needs
+  memory of its own while it renders, whatever the stack: about 2 GB more with a 1024 px set
+  and 3 GB more with a 2048 px set, measured with EEVEE on an Apple silicon Mac. Work at 1024
+  or 2048 and let `export_textures` evaluate at 4096.
 - **Bake size.** Bake at the size you will export, then lower the working size again. Thin
   parts cover only a few texels and pick up their neighbours in a coarser bake.
+- **Models made of many meshes.** With 0.20 every part of a set keeps its own texels in a
+  bake. Before, each part extended its margin over the islands packed beside it, which
+  left dark or blotchy occlusion and curvature on small parts of a tight atlas. The margin
+  is now added once, for the whole set.
+- **Bake device.** On Auto, a part too small to gain from the GPU bakes on the CPU, where
+  starting the GPU would take longer than the bake. `settings: {device: "CPU"}` keeps a
+  whole bake on the CPU, which needs about 2 GB less memory on an Apple silicon Mac.
+- **Bake lengths.** The curvature edge width, bevel radius, ray distance and cage distance
+  are lengths in scene units. With 0.20 they follow the model's size in a set an assistant
+  creates or bakes, unless the call sets them in `settings`: the edge is about 1.25% of the
+  model's size, and `bake_maps` answers with it as `edge_width`. Every edge-wear and chip
+  mask reads that edge. Wear that covers whole faces means the edge is too wide, and wear
+  that is hairline and broken means it is too narrow: bake again with
+  `settings: {mean_curvature_distance: ...}`.
 - **Long work.** Bakes, exports and renders run as jobs while Blender stays responsive.
-  The assistant follows them with `job_status`.
+  The assistant follows them with `job_status`. A request that answers at once has no
+  job, and `job_status` then says so instead of repeating an earlier job's result.
 - **Safety.** An assistant can edit the set you selected and the sets it creates. It cannot
-  change your own painted or locked layers. Every change is one Blender undo step, and
-  `undo_change` reverts the session's last one.
+  change your own painted or locked layers, or anything in a folder you locked. With 0.20 it
+  cannot hide, fade, mask, filter or move a folder around them either, or give a part tag that
+  masks them to other faces. Strokes and paths an assistant painted stay open to it in later
+  sessions with 0.20, until you change one of them or paint on the same layer or mask
+  yourself. Every change is one Blender undo step, and `undo_change` reverts the session's
+  last change to the layers. A bake runs like one of your own: **Stop After This Map** ends it.
 
 ## Workshop recipes with 0.19
 
@@ -160,12 +311,13 @@ following arguments. On another mesh, change the world coordinates to fit it.
 ```
 
 1. Pass one returned `stroke_ids` entry to `edit_path` as `stroke`. Supply only
-   changed fields in `changes`, for example `{"pitch": 6, "offset": 1}`. A path
-   must belong to this session. Editing one by hand protects it from further changes.
+   changed fields in `changes`, for example `{"pitch": 6, "offset": 1}`. An assistant
+   must have drawn the path, in this session or an earlier one (this session only before
+   0.20). Editing one by hand protects it from further changes.
 2. Call `weather_relief` with `{"layer":"new:studs","finish":"BRASS","radius":3}`.
    It returns IDs for the folder and each layer. The finish follows the published
    output up through the source. See [placement and finishes](surface-paths.md).
-3. With **Share previews** enabled, call `measure_material` with that folder's ID as
+3. With **See its renders** ticked, call `measure_material` with that folder's ID as
    `layer` and `["AO", "BASE_COLOR", "HEIGHT", "NORMAL"]` as `channels`. This compares
    two local snapshots, one with the folder hidden. The active stack stays unchanged.
    The report includes sampled texel counts, mask coverage, normal tilt, color
@@ -268,7 +420,7 @@ The results depend on your permissions.
   relative to your Open Painter folder.
 - **With set edits or scene setup:** names, sizes and positions of objects and parts, material slot
   and texture set names, and the layer stack of the edited set.
-- **With Share previews:** the JPEG renders the assistant asks for.
+- **With See its renders:** the JPEG renders the assistant asks for.
 
 Mesh data, texture files, project files and absolute paths stay on your computer.
 Only pair clients you trust. A holder of the session token can perform the enabled

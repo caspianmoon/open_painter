@@ -182,7 +182,7 @@ def component_drawn():
 def mask_drawn():
     panel = rendered()
     assert "View Mask" in panel and "Add Paint to Mask" in panel, panel[:400]
-    assert "Chips" in panel and "OP_UL_masks" in panel
+    assert "Worn Edges" in panel and "OP_UL_masks" in panel
     assert "procedural" in panel.lower()
     state["checks"].append("mask-inspector-shows-stack-view-and-paint-actions")
     shot("mask")

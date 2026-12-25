@@ -26,9 +26,9 @@ CASES = ((8.0, 1), (3.5, 17), (21.0, 402), (75.0, 1238065627))
 def main():
     import gpu
     from open_painter.evaluation.engine import glsl
-    from open_painter.evaluation.engine.procedural_glsl import KINDS, function_name, library
+    from open_painter.evaluation.engine.procedural_glsl import FILTERED, KINDS, SPATIAL, function_name, library
     from open_painter.evaluation.engine.runtime import Device
-    from open_painter.texture_engine.procedurals import evaluate
+    from open_painter.texture_engine.procedurals import evaluate, wear_breakup, wear_flakes
     device = Device()
     centers = (np.arange(N, dtype=np.float32) + np.float32(.5)) / np.float32(N)
     u, v = np.meshgrid(centers, centers)
@@ -42,9 +42,11 @@ def main():
             '  ivec2 texel = ivec2(gl_FragCoord.xy);\n'
             '  vec2 uv = (vec2(texel) + 0.5) * op_inv_size;\n'
             '  vec2 c = uv * 3.0 - vec2(1.5, 1.25);\n'
+            # What is drawn for the texel is told how much of the coordinates the picture spans.
+            f'  vec3 p = vec3(c, {"3.0" if kind in FILTERED else "c.x * 0.6 - c.y * 0.8"});\n'
             '  float scale = op_params.p[0].x;\n'
             '  uint seed = uint(op_params.p[0].y) * 65536u + uint(op_params.p[0].z);\n'
-            f'  float value = {function_name(kind)}(c, scale, seed);\n'
+            f'  float value = {function_name(kind)}({"p" if kind in SPATIAL else "c"}, scale, seed);\n'
             '  op_out0 = vec4(value, value, value, 1.0);\n'
             '}\n')
         shader = device._create(source, [], parameter_slots=1, preamble=True)
@@ -57,7 +59,16 @@ def main():
                 device.draw(shader, [target], N, (), ubo)
             gpu_values = np.array(target.read(), np.float32).reshape(N, N, 4)[..., 0]
             device.release(target, N)
-            cpu_values = evaluate(kind, cu, cv, seed=seed, scale=scale)
+            if kind in FILTERED:
+                cpu_values = evaluate(kind, cu, cv, seed=seed, scale=scale, texel=3 / N)
+            elif kind == 'TEXEL':
+                cpu_values = np.clip(cu * np.float32(scale / N), 0, 1)
+            elif kind in SPATIAL:   # noise in space, on a slope through it
+                x, y = cu * np.float32(scale), cv * np.float32(scale)
+                z = (cu * np.float32(.6) - cv * np.float32(.8)) * np.float32(scale)
+                cpu_values = (wear_flakes if kind == 'WEAR_FLAKES' else wear_breakup)(x, y, z, seed)
+            else:
+                cpu_values = evaluate(kind, cu, cv, seed=seed, scale=scale)
             diff = np.abs(gpu_values - cpu_values)
             worst.append(dict(scale=scale, seed=seed, max=float(diff.max()), p999=float(np.quantile(diff, .999)),
                               large_share=float((diff > .05).mean())))

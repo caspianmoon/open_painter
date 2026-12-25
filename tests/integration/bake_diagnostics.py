@@ -272,5 +272,30 @@ assert 'UDIM tile(s) 1002' in spread.message and 1 in spread.faces, spread.messa
 from open_painter.geometry.udim import layout
 tiles,invalid,outside=layout(ts)[obj.name]
 assert tiles==[1001,1002] and outside==[1] and invalid==[] , (tiles,invalid,outside)  # face 0 is degenerate
+# Triangles, as glTF stores them: two copies of a quad may be cut along opposite diagonals. They
+# are stacked all the same. Moved by a third of a face, they lie across one another.
+def sheet(name, turn):
+    points=[(x,y,0) for y in range(4) for x in range(4)]
+    faces=[]
+    for a in (y*4+x for y in range(3) for x in range(3)):
+        b,c,d=a+1,a+5,a+4
+        faces+=[(a,b,d),(b,c,d)] if turn else [(a,b,c),(a,c,d)]
+    mesh=bpy.data.meshes.new(name); mesh.from_pydata(points,[],faces)
+    layer=mesh.uv_layers.new(name='UVMap')
+    for loop in mesh.loops:
+        x,y,_=points[loop.vertex_index]; layer.data[loop.index].uv=(.1+x*.2,.1+y*.2)
+    made=bpy.data.objects.new(name,mesh); scene.collection.objects.link(made)
+    return made
+rows,other=sheet('Rows',False),sheet('Other',True)
+sets.assign(scene,sets.create(scene,'Triangles',512),rows)
+pair=next(t for t in scene.open_painter.texture_sets if t.name=='Triangles'); sets.assign(scene,pair,other)
+bpy.context.view_layer.update()
+found=overlap(diagnostics.run(pair))
+assert sorted((i.severity,i.object_name,len(i.faces)) for i in found)==[('INFO','Other',18),('INFO','Rows',18)], [(i.severity,i.message) for i in found]
+assert all(i.message.startswith(diagnostics.STACKED) and diagnostics.MIRRORED not in i.message for i in found), found
+for item in other.data.uv_layers['UVMap'].data: item.uv.x+=.2/3
+other.data.update(); bpy.context.view_layer.update()
+found=overlap(diagnostics.run(pair))
+assert {(i.severity,i.object_name) for i in found}=={('WARNING','Other'),('WARNING','Rows')}, [(i.severity,i.message) for i in found]
 open_painter.unregister()
 print('BAKE_DIAGNOSTICS_PASS',flush=True)

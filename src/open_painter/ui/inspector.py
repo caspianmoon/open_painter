@@ -265,8 +265,10 @@ def draw_channel_content(layout, context, ts, layer, channel):
             if channel.material_frame == "WORLD":
                 for field in ("material_origin", "material_axis_u", "material_axis_v"):
                     body.prop(channel, field)
+            else:
+                body.prop(channel, "material_member_offset")
             from ..authoring.physical_space import resolution_diagnostic
-            info = resolution_diagnostic(ts, channel.material_period_m)
+            info = resolution_diagnostic(ts, channel.material_period_m, channel.procedural)
             if info["status"] == "UNDER_RESOLVED":
                 body.label(text="Detail is below reliable texture sampling", icon="ERROR")
             body.label(text="Source: " + channel.material_source_id[:36], icon="LINKED")
@@ -280,6 +282,8 @@ def draw_channel_content(layout, context, ts, layer, channel):
         if channel.material_frame == "WORLD":
             for field in ("material_origin", "material_axis_u", "material_axis_v"):
                 body.prop(channel, field)
+        else:
+            body.prop(channel, "material_member_offset")
     if channel.detail_image or channel.procedural:
         if channel.channel not in {"HEIGHT", "NORMAL"}:
             body.prop(channel, "procedural_detail")

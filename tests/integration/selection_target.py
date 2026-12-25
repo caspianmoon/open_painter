@@ -54,8 +54,8 @@ def run(context):
     assert target.channel is not None and target.channel.channel == "BASE_COLOR"
     assert bpy.ops.open_painter.native_select(layer_id=coat, mask=True) == {"FINISHED"}
     target = selection.resolve(context)
-    assert target.kind == "MASK" and target.mask is not None and target.mask.name == "Chips", target.path
-    assert selection.breadcrumb_text(target) == "Body › Worn Painted Metal › Blue paint coat › Chips"
+    assert target.kind == "MASK" and target.mask is not None and target.mask.name == "Worn Edges", target.path
+    assert selection.breadcrumb_text(target) == "Body › Worn Painted Metal › Blue paint coat › Worn Edges"
     assert target.paint.kind == "NONE" and "Add Paint to Mask" in target.paint.reason, target.paint
     assert state.get(area).mask_selected, "the legacy flag mirrors the selection kind"
     grunge = ids["grime_masks"][2]

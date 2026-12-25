@@ -207,4 +207,5 @@ def main():
     print('ENGINE_PARITY_PASS', json.dumps(report), flush=True)
 
 
-main()
+if __name__ == '__main__':
+    main()

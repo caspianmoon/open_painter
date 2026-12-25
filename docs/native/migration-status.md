@@ -9,7 +9,7 @@ application under `native/` is unchanged.
 | Area | Portable native implementation | Blender boundary |
 | --- | --- | --- |
 | Program model | Owned typed IR, shader source, validated parameter banks and unique program/input revisions (`op_program.h`) | Copies socket values, image metadata and object transforms |
-| Compiler | Scalar/vector operations, implicit conversions, image alpha handling, packed channels, normal maps, imports, all 28 blend modes including coverage and normal composition, all 30 pointwise effects, mask levels/inversion/folding, 71 procedural families (`op_ir.h`) | Resolves persisted recipe bindings into numeric IR |
+| Compiler | Scalar/vector operations, implicit conversions, image alpha handling, packed channels, normal maps, imports, all 28 blend modes including coverage and normal composition, all 30 pointwise effects, mask levels/inversion/folding, 76 procedural families (`op_ir.h`) | Resolves persisted recipe bindings into numeric IR |
 | Composition | Ordered layers, nested isolated/passthrough folders, per-channel backdrops and grouped inputs (`op_stack.h`) | Snapshots included recipe units and stable keys |
 | Mask planning | Validated preorder hierarchy, active member selection, isolated nested groups, published-prefix clipping, continuation references and filter-prefix spans (`op_mask.h`) | Copies mask IDs/flags and binds native-selected source/fold steps |
 | Evaluation | Copied dependency DAG, atomic narrow revision patches, cycle rejection, dependency stamps, root plans, checkpoint selection, batch submission and last-consumer dependency holds (`op_graph.h`) | Binds host resources and submits each native-selected pass |

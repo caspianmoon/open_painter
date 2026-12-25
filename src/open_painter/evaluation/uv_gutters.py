@@ -11,18 +11,26 @@ VERSION = 1
 _donors = WeakKeyDictionary()
 
 
+def donors(ts, n):
+    """For every texel of an ``n`` pixel raster, the flat index of the mesh-owned texel it copies
+    in a gutter of the automatic width, or -1 where it keeps its own value."""
+    from ..export import padding
+    ownership = padding.ownership(ts, n)
+    donor = _donors.get(ownership)
+    if donor is None:
+        donor, _ = padding.nearest_donors(ownership.covered, ownership.island,
+                                         padding.automatic_padding(ownership.n))
+        _donors[ownership] = donor
+    return donor
+
+
 def padded(ts, values):
     import numpy as np
     from ..export import padding
     values = np.asarray(values, np.float32)
     if values.ndim not in {2, 3} or values.shape[0] != values.shape[1]:
         raise ValueError('Geometry field sampling requires a square raster')
-    ownership = padding.ownership(ts, values.shape[0])
-    donor = _donors.get(ownership)
-    if donor is None:
-        donor, _ = padding.nearest_donors(ownership.covered, ownership.island,
-                                         padding.automatic_padding(ownership.n))
-        _donors[ownership] = donor
+    donor = donors(ts, values.shape[0])
     scalar = values.ndim == 2
     result = padding.extend(values[..., None] if scalar else values, donor)
     return result[..., 0] if scalar else result

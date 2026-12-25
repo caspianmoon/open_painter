@@ -155,18 +155,23 @@ def uniforms(effect, width, height):
 
 
 def field_texture(effect, n, origin=(0, 0), global_size=None):
-    from .procedural_glsl import canonical, function_name, library
+    from .procedural_glsl import SPATIAL, canonical, function_name, library
+    from ...native_bridge.compiler import field_source, knows
+    from ...native_bridge.lifecycle import active_library
     from ...painting.gpu_strokes import uniforms as raw_uniforms
     kind = canonical(effect.noise)
-    from ...native_bridge.compiler import field_source
-    code = field_source(kind)
+    lib = active_library()
+    # Written out here where no library runs, or an older one that does not know the pattern.
+    code = field_source(kind, lib) if lib is not None and knows(lib, kind) else None
     if code is None:
         fn = function_name(kind)
+        place = 'vec3(uv, 0.0)' if kind in SPATIAL else 'uv'   # a third of 0: read at a point
         code = library((kind,)) + r'''
     void main() {
       vec2 uv = (gl_FragCoord.xy + op_params.p[1].xy) / op_params.p[1].z;
       uint seed = uint(op_params.p[0].y) * 65536u + uint(op_params.p[0].z);
-    ''' + f'  op_out0 = vec4({fn}(uv, op_params.p[0].x, seed), {fn}(uv, op_params.p[0].x, seed + 37u), 0.0, 1.0);\n}}'
+    ''' + (f'  op_out0 = vec4({fn}({place}, op_params.p[0].x, seed), '
+              f'{fn}({place}, op_params.p[0].x, seed + 37u), 0.0, 1.0);\n}}')
     shader = program('field_' + kind, code, [])
     values = [(effect.scale, (effect.seed >> 16) & 65535, effect.seed & 65535, 0),
               (*origin, global_size or n, 0), (0, 0, 0, 0), (n, n, 0, 0)]

@@ -23,9 +23,14 @@ class BakeStage:
         self.objects, self.meshes, self.materials = [], [], []
         self.node_groups = []   # the realise trees generated helpers are staged with
         self.copies = {}
+        self.device = devices.CPU   # what the bake settings ask for; ``aim`` decides each part
+        self.shares = {}            # target -> how much of the UV square its assigned faces cover
         self.cages = {}
         # Occluder stand-ins for lows Cycles hides while helpers project onto them (``standin``).
         self.standins = {}
+        # target -> per face whether it gives the texels it shares to a side in sight (``turns``).
+        self.beneath = {}
+        self.scratch_slots = {}
 
     def prepare(self):
         if self.context.scene != self.ts.id_data:
@@ -33,9 +38,9 @@ class BakeStage:
         self.scene = bpy.data.scenes.new('Open Painter Bake Staging')
         self.scene[OWNER] = True
         self.scene.render.engine = 'CYCLES'
-        device, _ = devices.resolve(self.context.scene, self.ts.bake.device)
-        self.scene.cycles.device = device
-        logger.info('Bake staging device: %s', device)
+        self.device, _ = devices.resolve(self.context.scene, self.ts.bake.device)
+        self.scene.cycles.device = self.device
+        logger.info('Bake staging device: %s', self.device)
         self.scene.cycles.samples = self.ts.bake.samples
         self.scene.cycles.use_adaptive_sampling = False
         self.scene.cycles.seed = 0
@@ -69,6 +74,8 @@ class BakeStage:
                 uv.data.foreach_set('uv', values.ravel())
                 uv.active_render = True
                 target.data.uv_layers.active = uv
+            if self.device == 'GPU' and self.ts.bake.device == devices.AUTO:
+                self.shares[group.low] = uv_share(target.data, assigned)
             for index in range(len(target.material_slots)):
                 material = bpy.data.materials.new('OP Bake Target')
                 self.materials.append(material)
@@ -79,7 +86,56 @@ class BakeStage:
                 material.node_tree.nodes.active = node
                 target.data.materials[index] = material
         self.scene.view_layers[0].update()
+        self._settle_shared_texels()
         return self
+
+    def _settle_shared_texels(self):
+        from ..core.udim import source_uv
+        from ..geometry import shared_texels
+        surfaces = []
+        for group in self.groups:
+            target = self.copies[group.low]
+            slots = {ref.slot_index for ref in self.ts.assignments if ref.object == group.low}
+            surfaces.append(shared_texels.of_mesh(target.data, target.matrix_world, slots,
+                                                  source_uv(target.data, self.ts)))
+        faces = shared_texels.giving_way(surfaces, 1 / int(self.ts.resolution))
+        if faces is not None:
+            self.beneath = {group.low: own for group, own in zip(self.groups, faces)
+                            if own is not None and own.any()}
+
+    def turns(self):
+        """The rounds one map takes: a single one, or the faces beneath others before the rest."""
+        return (True, False) if self.beneath else (None,)
+
+    @contextmanager
+    def turn(self, group, beneath):
+        """Leave only the faces of one round on the real image; yields whether the part has any."""
+        faces = self.beneath.get(group.low)
+        if beneath is None or faces is None:
+            yield not beneath
+            return
+        target = self.copies[group.low]
+        before = self._keep(target, faces if beneath else ~faces)
+        try:
+            yield True
+        finally:
+            target.data.polygons.foreach_set('material_index', before)
+            target.data.update()
+
+    def aim(self, group, side, bevel=0):
+        """Give one part's bake sessions their device; returns it.
+
+        Auto asks for a GPU, and a part too small to gain from one bakes on the CPU
+        (``devices.heavy``). The part's whole surface is weighed, also when only some of its
+        faces are baked, so a correction bakes on the device its map was baked on.
+        """
+        device = self.device
+        if group.low in self.shares:
+            texels = min(1.0, self.shares[group.low]) * side * side
+            if not devices.heavy(texels, self.scene.cycles.samples, self.scene.render.threads, bevel):
+                device = devices.CPU
+        self.scene.cycles.device = device
+        return device
 
     @staticmethod
     def self_baked(group, sources=None):
@@ -122,21 +178,29 @@ class BakeStage:
         if polygons is not None and polygons != len(target.data.polygons):
             raise TopologyMismatch(f'{group.low.name} evaluates to {len(target.data.polygons)} faces, '
                                    f'the region was selected on {polygons}')
-        material = bpy.data.materials.new('OP Bake Scratch')
-        self.materials.append(material)
-        material[OWNER] = True
-        material.use_nodes = True
-        node = material.node_tree.nodes.new('ShaderNodeTexImage')
-        node.image = self.scratch
-        material.node_tree.nodes.active = node
-        target.data.materials.append(material)
-        index = len(target.data.materials) - 1
         keep = np.zeros(len(target.data.polygons), bool)
         keep[list(faces)] = True
+        self._keep(target, keep)
+
+    def _keep(self, target, keep):
+        """Send the faces of a target copy outside ``keep`` to the scratch image; returns the
+        slots its faces had."""
+        if target not in self.scratch_slots:
+            material = bpy.data.materials.new('OP Bake Scratch')
+            self.materials.append(material)
+            material[OWNER] = True
+            material.use_nodes = True
+            node = material.node_tree.nodes.new('ShaderNodeTexImage')
+            node.image = self.scratch
+            material.node_tree.nodes.active = node
+            target.data.materials.append(material)
+            self.scratch_slots[target] = len(target.data.materials) - 1
         current = np.empty(len(target.data.polygons), np.int32)
         target.data.polygons.foreach_get('material_index', current)
-        target.data.polygons.foreach_set('material_index', np.where(keep, current, index).astype(np.int32))
+        target.data.polygons.foreach_set(
+            'material_index', np.where(keep, current, self.scratch_slots[target]).astype(np.int32))
         target.data.update()
+        return current
 
     def add_cage(self, group, cage):
         """Adopt an owned corrected cage for a part (removed with the stage)."""
@@ -197,6 +261,24 @@ class BakeStage:
             bpy.data.scenes.remove(self.scene)
         if self.world:
             bpy.data.worlds.remove(self.world)
+
+
+def uv_share(mesh, slots):
+    """How much of the UV square the faces of these material slots cover; an overlap counts twice."""
+    mesh.calc_loop_triangles()
+    count = len(mesh.loop_triangles)
+    layer = next((uv for uv in mesh.uv_layers if uv.active_render), mesh.uv_layers.active)
+    if not count or layer is None:
+        return 0.0
+    loops = np.empty(count * 3, np.int32)
+    mesh.loop_triangles.foreach_get('loops', loops)
+    slot = np.empty(count, np.int32)
+    mesh.loop_triangles.foreach_get('material_index', slot)
+    uv = np.empty(len(mesh.loops) * 2, np.float32)
+    layer.data.foreach_get('uv', uv)
+    corners = uv.reshape(-1, 2)[loops.reshape(-1, 3)][np.isin(slot, list(slots))].astype(np.float64)
+    a, b = corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    return float(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() * .5)
 
 
 @contextmanager

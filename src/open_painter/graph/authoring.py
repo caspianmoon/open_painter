@@ -93,6 +93,9 @@ def add(ts, layer, kind, choice='', channel='ROUGHNESS', mask_index=None):
                     mask.node_group = group
             elif kind == 'GENERATOR':
                 mask.source, mask.generator = 'GENERATOR', choice
+                if choice == 'WORN_EDGES':
+                    from ..smart_masks.library import begin_wear
+                    begin_wear(mask)
             elif kind == 'PROCEDURAL':
                 mask.source, mask.procedural = 'PROCEDURAL', choice
             elif kind == 'SCENE':

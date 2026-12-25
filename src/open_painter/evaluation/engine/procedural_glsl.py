@@ -11,6 +11,8 @@ Parameters are the catalog defaults (``evaluate`` without keyword parameters):
 that is how layers, masks and generator fields call it.
 """
 
+from ...texture_engine.procedurals import FILTERED
+
 # name -> (dependencies, source)
 SNIPPETS = {}
 
@@ -195,6 +197,126 @@ float op_tapered_scratches(float x, float y, uint seed, float width, float densi
   return result;
 }
 ''')
+_snippet('hairlines', ('value', 'perlin'), r'''
+/* Nine sets of lanes; a scratch stays in its own lane and slot (see procedurals._hairlines). */
+float op_hairlines(float x, float y, float texel, uint seed, bool crossing) {
+  float result = 0.0;
+  float px = x + op_perlin(x * 0.13, y * 0.13, seed + 5u) * 0.3 + op_perlin(x * 0.7, y * 0.7, seed + 6u) * 0.03;
+  float py = y + op_perlin(x * 0.13, y * 0.13, seed + 7u) * 0.3 + op_perlin(x * 0.7, y * 0.7, seed + 8u) * 0.03;
+  for (int k = 0; k < 9; k++) {
+    uint salt = seed + uint(k);
+    float family = float(k);
+    float lean = op_hash(family, 3.0, seed + 2u) - 0.5;
+    float angle = !crossing ? lean * 0.16 : (k % 3 != 0) ? lean * 1.7 : lean + float(k / 3 - 1) * 1.05;
+    float c = cos(angle), s = sin(angle);
+    float along = py * c + px * s, across = px * c - py * s;
+    float lanes = 1.6 + 1.1 * float(k % 4);
+    float lane_x = across * lanes + family * 7.37;
+    float lane = floor(lane_x);
+    float slot_length = 2.0 + 5.0 * op_hash(lane, family, seed + 11u);
+    float slot_y = along / slot_length + op_hash(lane, family, seed + 12u) * 19.0;
+    float slot = floor(slot_y);
+    float size = op_hash(lane, slot, salt + 21u);
+    float len = 0.1 + 0.9 * size * size;
+    float t = (slot_y - slot - op_hash(lane, slot, salt + 41u) * (1.0 - len)) / len;
+    t = (op_hash(lane, slot, salt + 101u) > 0.5) ? t : 1.0 - t;
+    float press = op_smooth(0.0, 0.1, t) * (1.0 - op_smooth(0.55, 1.0, t));
+    float force = op_hash(lane, slot, salt + 61u);
+    force = force * force;
+    float cells = len * slot_length;
+    float depth = (0.1 + 0.9 * force * force) * (0.35 + 0.65 * min(cells / 0.8, 1.0))
+                * (1.0 - 0.7 * op_smooth(1.1, 3.0, cells));
+    float bundle = op_value(lane / lanes * 0.45 + family * 3.1, slot * slot_length * 0.45 + family * 5.7, seed + 9u);
+    float there = (op_hash(lane, slot, salt + 121u) < op_smooth(0.3, 0.75, bundle)) ? 1.0 : 0.0;
+    float width = 0.016 * (0.5 + 1.1 * depth) * (0.75 + 0.25 * press);
+    float drawn = max(width, max(1.4 * texel, 1e-5));
+    float middle = 0.2 + 0.6 * op_hash(lane, slot, salt + 81u);
+    float line = (1.0 - op_smooth(0.15, 1.0, abs(lane_x - lane - middle) / (drawn * lanes))) * (width / drawn);
+    float grip = op_smooth(0.25, 0.55, op_value(along * 3.0, lane + family * 31.0, seed + 13u) + 1.5 * depth);
+    result = max(result, there * line * press * depth * grip);
+  }
+  return result;
+}
+''')
+_snippet('perlin3', ('fade',), r'''
+/* Gradient noise in space: the same on both sides of a UV seam (see procedurals._perlin3). */
+uint op_hash3(uint a, uint b, uint c, uint seed) {
+  uint h = a * 374761393u + b * 668265263u + c * 3266489917u + seed * 2246822519u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return h ^ (h >> 16u);
+}
+float op_lean3(uint a, uint b, uint c, float px, float py, float pz, uint seed) {
+  uint h = op_hash3(a, b, c, seed) >> 28u;
+  float first = (h < 8u) ? px : py;
+  float second = (h < 4u) ? py : ((h == 12u || h == 14u) ? px : pz);
+  return (((h & 1u) != 0u) ? -first : first) + (((h & 2u) != 0u) ? -second : second);
+}
+float op_plane3(uint a, uint b, uint c, float dx, float dy, float dz, float fx, float fy, uint seed) {
+  return op_lerp(op_lerp(op_lean3(a, b, c, dx, dy, dz, seed), op_lean3(a + 1u, b, c, dx - 1.0, dy, dz, seed), fx),
+                 op_lerp(op_lean3(a, b + 1u, c, dx, dy - 1.0, dz, seed),
+                         op_lean3(a + 1u, b + 1u, c, dx - 1.0, dy - 1.0, dz, seed), fx), fy);
+}
+float op_perlin3(float x, float y, float z, uint seed) {
+  float ix = floor(x), iy = floor(y), iz = floor(z);
+  float dx = x - ix, dy = y - iy, dz = z - iz;
+  float fx = op_fade(dx), fy = op_fade(dy);
+  uint a = uint(int(ix)), b = uint(int(iy)), c = uint(int(iz));
+  return op_lerp(op_plane3(a, b, c, dx, dy, dz, fx, fy, seed),
+                 op_plane3(a, b, c + 1u, dx, dy, dz - 1.0, fx, fy, seed), op_fade(dz));
+}
+''')
+_snippet('wear_noise', ('perlin3',), r'''
+/* Zones that are handled or left alone, and noise one, a half and a quarter of a cell wide. */
+vec4 op_wear_noise(float x, float y, float z, uint seed) {
+  float zones = 0.68 * op_perlin3(x * 0.13, y * 0.13, z * 0.13, seed + 1u);
+  zones += 0.32 * op_perlin3(x * 0.29 + 5.3, y * 0.29 - 2.1, z * 0.29 + 9.7, seed + 2u);
+  return vec4(zones, op_perlin3(x, y, z, seed + 3u),
+              op_perlin3(x * 2.03 + 13.1, y * 2.03 - 7.7, z * 2.03 + 3.9, seed + 4u),
+              op_perlin3(x * 4.1 - 6.3, y * 4.1 + 17.3, z * 4.1 - 11.9, seed + 5u));
+}
+''')
+_snippet('wear_breakup', ('wear_noise',), r'''
+float op_wear_breakup(float x, float y, float z, uint seed) {
+  vec4 n = op_wear_noise(x, y, z, seed);
+  return op_smooth(-0.33, 0.33, 0.75 * n.x + 0.16 * n.y + 0.07 * n.z + 0.04 * n.w);
+}
+''')
+_snippet('wear_flakes', ('wear_noise',), r'''
+/* A random number for each irregular polygon, about a cell wide (see procedurals._shards3). */
+float op_shards3(float x, float y, float z, uint seed) {
+  float fx = floor(x - 0.5), fy = floor(y - 0.5), fz = floor(z - 0.5);
+  float dx = x - fx, dy = y - fy, dz = z - fz;
+  uint a = uint(int(fx)), b = uint(int(fy)), c = uint(int(fz));
+  float nearest = 9.0;
+  uint winner = 0u;
+  for (int n = 0; n < 8; n++) {
+    int i = n / 4, j = (n / 2) % 2, k = n % 2;
+    uint h = op_hash3(a + uint(i), b + uint(j), c + uint(k), seed);
+    float px = dx - float(i) - (float(h & 1023u) * 0.00058651029 + 0.2);
+    float py = dy - float(j) - (float((h >> 10u) & 1023u) * 0.00058651029 + 0.2);
+    float pz = dz - float(k) - (float((h >> 20u) & 1023u) * 0.00058651029 + 0.2);
+    float away = px * px + py * py + pz * pz;
+    if (away < nearest) {
+      nearest = away;
+      winner = h;
+    }
+  }
+  uint h = winner * 2654435769u;
+  h = (h ^ (h >> 15u)) * 2246822519u;
+  h = h ^ (h >> 13u);
+  return float(h >> 8u) * 5.9604644775390625e-08;
+}
+/* Flakes with torn outlines: noise pushes the polygons about (see procedurals.wear_flakes). */
+float op_wear_flakes(float x, float y, float z, uint seed) {
+  vec4 n = op_wear_noise(x, y, z, seed);
+  float a = x + 0.6 * (n.y + 0.3 * n.w);
+  float b = y + 0.6 * (0.8 * n.z - 0.3 * n.w);
+  float c = z + 0.6 * (0.7 * (n.z - n.y) + 0.3 * n.w);
+  float large = op_shards3(a * 0.8, b * 0.8, c * 0.8, seed + 7u);
+  float small = op_shards3(a * 2.6 + 5.7, b * 2.6 + 1.3, c * 2.6 - 4.9, seed + 8u);
+  return op_smooth(-0.45, 0.45, 0.62 * n.x + 0.42 * (large - 0.5) + 0.30 * (small - 0.5) + 0.20 * n.w);
+}
+''')
 _snippet('fine_fissures', ('hash', 'trace'), r'''
 float op_fine_fissures(float x, float y, uint seed, float width, float density) {
   float ix = floor(x), iy = floor(y);
@@ -345,6 +467,11 @@ KINDS = {
     'CORROSION_GRAIN': (('weathering',), 'res = op_corrosion_grain(x, y, seed);'),
     'RUNOFF_TRAILS': (('weathering',), 'res = op_runoff_trails(x, y, seed);'),
     'TAPERED_SCRATCHES': (('tapered_scratches',), 'res = op_tapered_scratches(x, y, seed, 0.024, 0.34);'),
+    'FINE_SCRATCHES': (('hairlines',), 'res = op_hairlines(x, y, z * op_inv_size.x, seed, true);'),
+    'DRAG_SCRATCHES': (('hairlines',), 'res = op_hairlines(x, y, z * op_inv_size.x, seed, false);'),
+    'WEAR_BREAKUP': (('wear_breakup',), 'res = op_wear_breakup(x, y, z, seed);'),
+    'WEAR_FLAKES': (('wear_flakes',), 'res = op_wear_flakes(x, y, z, seed);'),
+    'TEXEL': ((), 'res = x * op_inv_size.x;'),
     'FINE_FISSURES': (('fine_fissures',), 'res = op_fine_fissures(x, y, seed, 0.022, 0.62);'),
     'FRACTURED_PAINT': (('fractured_paint',), 'res = op_fractured_paint(x, y, seed, 0.012, 0.82);'),
     'CRACKS': (('cells', 'perlin', 'fade'), '''vec3 c = op_cells(x + 0.4 * op_perlin(x * 1.7, y * 1.7, seed + 9u),
@@ -453,6 +580,12 @@ KINDS = {
 }
 
 
+# Sources whose function reads three coordinates. Noise in space takes a place on the model. A
+# source drawn for the texel takes the length of one UV tile there as its third, and so does TEXEL,
+# which answers with a texel's share of it. Only generators ask for WEAR_BREAKUP, WEAR_FLAKES and TEXEL.
+SPATIAL = frozenset({'WEAR_BREAKUP', 'WEAR_FLAKES', 'TEXEL'}) | FILTERED
+
+
 def supported(kind):
     from ...texture_engine.procedurals import ALIASES
     key = str(kind).strip().upper().replace('-', '_').replace(' ', '_')
@@ -467,6 +600,21 @@ def canonical(kind):
 
 def function_name(kind):
     return 'op_procedural_' + canonical(kind).lower()
+
+
+def function_source(kind):
+    """The function a program calls for one catalog source; its primitives come from ``library``."""
+    kind = canonical(kind)
+    given = ('vec3 p', 'float x = p.x * scale, y = p.y * scale, z = p.z * scale;') if kind in SPATIAL else (
+        'vec2 uv', 'float u = uv.x, v = uv.y;\n  float x = u * scale, y = v * scale;')
+    return (f'float {function_name(kind)}({given[0]}, float scale, uint seed) {{\n'
+            f'  {given[1]}\n'
+            f'  float res = 0.0;\n'
+            f'  {KINDS[kind][1]}\n'
+            f'  if (isnan(res)) {{ res = 0.0; }}\n'
+            f'  if (isinf(res)) {{ res = (res > 0.0) ? 1.0 : 0.0; }}\n'
+            f'  return clamp(res, 0.0, 1.0);\n'
+            f'}}\n')
 
 
 def library(kinds):
@@ -484,17 +632,7 @@ def library(kinds):
 
     functions = []
     for kind in sorted(set(canonical(k) for k in kinds)):
-        depends, body = KINDS[kind]
-        for name in depends:
+        for name in KINDS[kind][0]:
             need(name)
-        functions.append(
-            f'float {function_name(kind)}(vec2 uv, float scale, uint seed) {{\n'
-            f'  float u = uv.x, v = uv.y;\n'
-            f'  float x = u * scale, y = v * scale;\n'
-            f'  float res = 0.0;\n'
-            f'  {body}\n'
-            f'  if (isnan(res)) {{ res = 0.0; }}\n'
-            f'  if (isinf(res)) {{ res = (res > 0.0) ? 1.0 : 0.0; }}\n'
-            f'  return clamp(res, 0.0, 1.0);\n'
-            f'}}\n')
+        functions.append(function_source(kind))
     return ''.join(ordered) + ''.join(functions)

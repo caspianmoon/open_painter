@@ -1043,6 +1043,27 @@ def prune(live):
             entry['engine'].close()
 
 
+def retire(scene, ts):
+    """Close the live session of a set that moved to the CPU evaluator, and free its GPU memory.
+
+    The engine keeps every layer's result on the GPU, gigabytes for a deep stack. Making room is
+    the reason to choose the CPU evaluator, and only deleting the set closed the session.
+    """
+    key = key_for(scene, ts)
+    entry = _sessions.get(key)
+    if entry is None and key not in _carried and key not in _retiring:
+        return
+    prune({key_for(owner, item) for owner in bpy.data.scenes
+           for item in owner.open_painter.texture_sets} - {key})
+    carried = _carried.pop(key, None)
+    if carried is not None:
+        carried.close()
+    from .engine import runtime
+    if runtime._device is not None:
+        runtime._device.trim(0)
+        runtime._device.settle()
+
+
 def followable(scene, ts):
     """Whether the set's session is current in structure, so that an undo restoring only numeric
     values can be followed (``cache.on_undo_pre`` takes the set's snapshot then)."""

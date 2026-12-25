@@ -1,5 +1,8 @@
 """Cycles bake device choice: a GPU when one is enabled, CPU otherwise.
 
+Under Auto a part bakes on the GPU only when its bake session is long enough to pay
+for starting one (``heavy``); a small part stays on the CPU.
+
 Only the staging scene's device is chosen here. Device *preferences* (the
 compute backend and the per-device toggles) belong to the artist and are read,
 never written. Detection is conservative and exception-safe: a Blender without
@@ -11,6 +14,9 @@ calling ``_cycles.available_devices()``, which Blender warns can crash on
 unstable drivers. Enumeration happens at most once per backend per session, and
 only for a profile whose list has never been filled.
 """
+import os
+from contextlib import contextmanager
+
 from ..utils.logging import logger
 
 GPU_BACKENDS = {'CUDA', 'OPTIX', 'HIP', 'METAL', 'ONEAPI'}
@@ -18,6 +24,22 @@ AUTO = 'AUTO'
 CPU = 'CPU'
 SCENE = 'SCENE'
 _PROBES = {}   # backend -> bool; the one path that has to enumerate devices
+
+# Cycles bakes one object a session. A GPU session takes about a quarter of a second to
+# start and, on Apple silicon, about 2 GiB of memory whatever the image size, so a part the
+# CPU bakes in under half a second gains nothing from one. Measured on an 11-thread M3 Pro
+# with Metal: a 43-part radio baked its curvature set at 1024 in 55 s on the CPU and 59 s on
+# the GPU, peaking at 1.0 GiB against 3.1; one part filling the same atlas took 33 s against
+# 3.7 s.
+GPU_SECONDS = 0.5
+# Texels times samples one CPU thread bakes in a second, AO or normal: those 11 threads
+# baked 5.5 million.
+THREAD_RATE = 500_000
+# A Bevel node casts its own rays at every sample. Each costs about a third of an AO sample:
+# the curvature set's 12 came to four times AO.
+BEVEL_RAY = 1 / 3
+# Cycles' own switch for the share of Metal's working set its state arrays may grow into.
+METAL_GROWTH = 'CYCLES_METAL_GROW_PERCENT'
 
 _SCENE_FALLBACK = ('The scene device is GPU but no enabled Cycles GPU device was found; the bake runs on CPU. '
                    'Enable one under Preferences > System > Cycles Render Devices, or set Bake Device to CPU.')
@@ -73,6 +95,35 @@ def gpu_available(preferences=None):
     except Exception as exc:
         logger.warning('Cycles GPU detection failed (%s); baking on CPU', exc)
         return False
+
+
+def heavy(texels, samples, threads, bevel=0):
+    """Whether one bake session is long enough on the CPU for a GPU to pay for starting.
+
+    ``texels`` is what the part covers of the bake image, ``bevel`` the rays its Bevel node
+    casts at each sample (none for AO and normals).
+    """
+    work = texels * samples * max(1.0, bevel * BEVEL_RAY)
+    return work >= GPU_SECONDS * THREAD_RATE * max(1, threads)
+
+
+@contextmanager
+def small_arrays():
+    """Keep the working arrays of a Metal bake at their first size.
+
+    Cycles doubles them, up to twice, whenever Metal names enough memory at that moment, for
+    long renders to gain a little from. The same cube then baked in 2.3 GiB or in more than
+    6.5 of an 18 GiB Mac, beside Blender, the model and whatever else the artist has open. A
+    value the artist set stays; other backends never read it.
+    """
+    if METAL_GROWTH in os.environ:
+        yield
+        return
+    os.environ[METAL_GROWTH] = '0'
+    try:
+        yield
+    finally:
+        os.environ.pop(METAL_GROWTH, None)
 
 
 def resolve(scene, preference):

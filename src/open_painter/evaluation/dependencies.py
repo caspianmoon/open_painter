@@ -10,6 +10,7 @@ import bpy
 import numpy as np
 from bpy.app.handlers import persistent
 from .resource_keys import datablock_key, key_for
+from ..constants import EDGE_GENERATORS, SURFACE_GENERATORS
 from .metrics import measured
 from . import structure_memo
 from .structure_memo import memoised
@@ -39,6 +40,12 @@ def _is_live(mask):
 
 def _is_mesh(mask):
     return mask.source == 'MESH' and mask.enabled
+
+
+def reads_place(owner):
+    """Whether a channel or mask draws by where its surface lies in the scene."""
+    return owner.projection == 'TRIPLANAR' or (
+        getattr(owner, 'source', '') == 'GENERATOR' and owner.generator in SURFACE_GENERATORS)
 
 
 def _is_decal(layer):
@@ -139,7 +146,7 @@ def uses_surface_effects(ts):
 
 
 def uses_placement(ts):
-    """Consumers that read where the assigned objects stand: triplanar projection, strokes
+    """Consumers that read where the assigned objects stand: triplanar projection, worn edges, strokes
     and decals (authored in world space), live scene fields, custom graphs with a Position
     or Normal input. Physical sizes, seam maps, edge rebakes and mesh masks see the surface
     alone: a normal-direction mask reads the objects' orientation, which its own selector
@@ -157,9 +164,10 @@ def uses_placement(ts):
 def _placement_walk(ts):
     """(whether the stack reads placement, whether it has Mask Graphs that may)."""
     from ..painting import decals
-    placed = any(p.projection == 'TRIPLANAR' or getattr(p, 'material_mapping_version', 0) == 1
+    placed = any(reads_place(p) or getattr(p, 'material_mapping_version', 0) == 1
                  for l in ts.layers for p in (*l.channels, *l.masks)) \
-        or bool(live_fields(ts)) or uses_strokes(ts) or bool(decals.layers_of(ts))
+        or bool(live_fields(ts)) or uses_strokes(ts) or bool(decals.layers_of(ts)) \
+        or any(l.type == 'FILL' and l.decal_inline for l in ts.layers)   # a frame stored on the layer, without an Empty
     return placed, bool(graph_masks(ts))
 
 
@@ -785,7 +793,7 @@ def refresh(scene):
             # signature carries the mesh, so an edit re-rasters it without
             # skipping the edge rebake and live-field requests above and below).
             if current[4:] != previous[4:] or (targets_changed and (
-                    any(p.projection == 'TRIPLANAR' for l in ts.layers for p in (*l.channels, *l.masks))
+                    any(reads_place(p) for l in ts.layers for p in (*l.channels, *l.masks))
                     or graph_masks(ts) or not live_fields(ts))):
                 invalidate(ts)
             # Live fields never block: request their analyses; publication invalidates.
@@ -821,7 +829,7 @@ def map_dependencies(mask):
     maps = REQUIRED_MAPS.get(mask.generator)
     if maps is None:
         return None  # Unknown/custom generators conservatively depend on all maps.
-    if mask.generator in {'EDGE_WEAR', 'CHIPS'}:
+    if mask.generator in EDGE_GENERATORS:
         if getattr(mask, 'edge_source', 'BAKED') == 'LIVE':
             return (set(maps) | {'AO'}) - {'CURVATURE'}   # edges come from the live field
         return set(maps) | {'AO', 'CURVATURE_THIN', 'CURVATURE_WIDE', 'CURVATURE_XWIDE'}

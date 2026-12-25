@@ -253,6 +253,16 @@ class DocumentTests(unittest.TestCase):
         roles = document.build(aged(galvanized, 10), galvanized)["roles"]
         self.assertEqual([r for r in roles if r in {"conversion", "primer", "paint", "topcoat"}], ["conversion", "primer", "paint", "topcoat"])
 
+    def test_soil_is_a_film_on_metal(self):
+        for construction, film in ((Construction("CARBON_STEEL"), True), (PAINTED_STEEL, True), (Construction("OAK"), False)):
+            state = aged(construction, 10)
+            doc = document.build(state, construction)
+            soil = dict(zip(doc["roles"], doc["layers"]))["soil"]
+            self.assertEqual(soil.get("channels") == ("BASE_COLOR", "ROUGHNESS"), film, construction)
+            # A folder built by an earlier version keeps the channels it was built with.
+            older = document.build(state, construction, version=2)
+            self.assertNotIn("channels", dict(zip(older["roles"], older["layers"]))["soil"])
+
     def test_values_are_driven_by_the_state(self):
         new = document.build(aged(PAINTED_STEEL, 0), PAINTED_STEEL)
         old = document.build(aged(PAINTED_STEEL, 25, "COASTAL", "NONE", "NONE"), PAINTED_STEEL)

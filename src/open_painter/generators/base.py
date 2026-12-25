@@ -3,16 +3,18 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..constants import EDGE_GENERATORS
 from ..evaluation.blend_modes import sample_uv
 from ..evaluation.mask_eval import map_pixels
 from ..texture_engine.procedurals import evaluate as procedural
+from ..texture_engine import procedurals
 from .dirt import dirt
-from .edge_wear import edge_wear
+from .edge_wear import edge_wear, nearness, torn, worn_edges
 from .noise import noise
 from . import micro_details
 
 REQUIRED_MAPS = {
-    'NOISE': (), 'EDGE_WEAR': ('CURVATURE',), 'DIRT': ('AO', 'CURVATURE'),
+    'NOISE': (), 'WORN_EDGES': ('CURVATURE',), 'EDGE_WEAR': ('CURVATURE',), 'DIRT': ('AO', 'CURVATURE'),
     'DUST': ('WORLD_NORMAL',), 'CAVITY_DIRT': ('AO',), 'RUST': ('AO',),
     'CHIPS': ('CURVATURE',), 'SCRATCHES': (), 'DRIPS': ('POSITION', 'AO'),
     'RUNOFF': ('POSITION', 'AO'),
@@ -44,6 +46,49 @@ def edge_curvature(texture_set, parameters, mesh_map):
         t = np.float32(min(max(size - index, 0.0), 1.0))
         value = value + (wider - value) * t
     return value
+
+
+def edge_band(texture_set, parameters):
+    """How wide the band is that a mask's edge map fades over, in scene units."""
+    if getattr(parameters, 'edge_source', 'BAKED') == 'LIVE':
+        reach = parameters.influence.distance
+    else:
+        from ..baking.maps.curvature import EDGE_RADIUS_FACTORS
+        baked = {m.kind: m.image for m in texture_set.baked_maps if m.kind in EDGE_MAP_KINDS and m.image}
+        reach = texture_set.bake.mean_curvature_distance
+        if 'CURVATURE' in baked:   # what it was baked with: the setting may have moved since
+            reach = baked['CURVATURE'].get('mean_curvature_distance', reach)
+        if len(baked) == len(EDGE_MAP_KINDS):
+            reach *= float(np.interp(getattr(parameters, 'edge_size', 1.), range(len(EDGE_MAP_KINDS)),
+                                     [EDGE_RADIUS_FACTORS[kind] for kind in EDGE_MAP_KINDS]))
+    return max(float(reach) * getattr(parameters, 'edge_width', 1.), 1e-9)
+
+
+def surface_breakup(texture_set, parameters, where, u, v, rows, resources, share):
+    """``wear_breakup`` and ``wear_flakes`` where each texel in ``where`` lies on the model.
+
+    ``share`` is the part of the wear that breaks off in flakes: at 0 and 1 one of them is None.
+
+    ``noise_scale`` keeps the meaning it has for every generator, cells across one UV tile: a tile
+    is measured as the length of surface it covers. Without a raster (``rows``) it reads the UVs.
+    """
+    if rows is None:
+        places, cells = np.stack((u, v, np.zeros_like(u)), -1)[where], parameters.noise_scale
+    else:
+        from ..evaluation.physical import density
+        from ..painting.projection import rastered
+        n, y0, y1 = rows
+        places = rastered(texture_set, n, resources)[0][y0:y1][where]
+        cells = parameters.noise_scale / (density(texture_set) or 1.0)
+    places = (places * np.float32(cells)).T
+    noise = procedurals.wear_noise(*places, parameters.seed)
+
+    def field(evaluate):
+        result = np.zeros(where.shape, np.float32)
+        result[where] = evaluate(*places, parameters.seed, noise)
+        return result
+    return (field(procedurals.wear_breakup) if share < 1 else None,
+            field(procedurals.wear_flakes) if share > 0 else None)
 
 
 def required_maps(kind):
@@ -98,13 +143,25 @@ class Generator:
         if self.id == 'NOISE':
             n = breakup_noise()
             return n if parameters.source == 'NOISE' else threshold(n)
-        if self.id in {'EDGE_WEAR', 'CHIPS'}:
+        if self.id in EDGE_GENERATORS:
             ao = mesh_map('AO')[..., 0] if any(m.kind == 'AO' and m.image for m in texture_set.baked_maps) else None
-            if getattr(parameters, 'edge_source', 'BAKED') == 'LIVE':
+            live = getattr(parameters, 'edge_source', 'BAKED') == 'LIVE'
+            if live:
                 from .scene_fields import evaluate as live_field
                 curvature = live_field(texture_set, parameters, u, v, cache)
             else:
                 curvature = edge_curvature(texture_set, parameters, mesh_map)
+            if self.id == 'WORN_EDGES':
+                near = nearness(curvature, not live, getattr(parameters, 'edge_width', 1.0),
+                                None if micro is None else micro[0])
+                fields = surface_breakup(texture_set, parameters, near > 0, u, v, rows, resources, torn(contrast))
+                texels = None
+                if rows is not None and torn(contrast) > 0:
+                    from ..painting.projection import spans
+                    size, y0, y1 = rows
+                    span = spans(texture_set, size, resources)[y0:y1]    # 0, so no limit, off the mesh
+                    texels = np.float32(edge_band(texture_set, parameters) * size) / np.maximum(span, 1e-12)
+                return worn_edges(near, ao, *fields, amount, contrast, strength, texels)
             edges = edge_wear(curvature, ao, breakup_noise(), amount,
                               contrast, strength, getattr(parameters, 'edge_width', 1.0),
                               None if micro is None else micro[0])

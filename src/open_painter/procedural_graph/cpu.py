@@ -160,17 +160,16 @@ def mapping(vector, offset, rotation, scale):
 
 
 def _geometry(ts, n, y0, y1, geometry_cache):
-    if 'geometry' not in geometry_cache:
-        from ..painting.projection import geometry
-        geometry_cache['geometry'] = geometry(ts, n)
-    positions, normals = geometry_cache['geometry']
+    from ..painting.projection import rastered
+    positions, normals = rastered(ts, n, geometry_cache)
     return positions[y0:y1], normals[y0:y1]
 
 
 def evaluate(ts, mask, n, y0, y1, cache, geometry_cache, u, v):
     """The mask's graph over rows ``y0:y1`` (``u``/``v``: texel-centre coordinates of those rows)."""
     from ..evaluation.blend_modes import sample_uv
-    from ..texture_engine.procedurals import evaluate as procedural
+    from ..painting.projection import spans
+    from ..texture_engine.procedurals import evaluate as procedural, filtered
     geometry_cache = geometry_cache if geometry_cache is not None else {}
     program = build(mask.node_group)
     shape = (y1 - y0, n)
@@ -184,6 +183,18 @@ def evaluate(ts, mask, n, y0, y1, cache, geometry_cache, u, v):
             return uv
         return F32(ref[1].default_value)
 
+    def tile(ref):
+        """How long one UV tile is in these coordinates; 0 where they are neither the layout's nor
+        the surface's."""
+        step = program.steps[ref[1]] if ref[0] == 'link' else None
+        if ref[0] == 'uv' or (step is not None and step.kind == 'coordinates' and ref[2] == 'UV'):
+            return 1.0
+        if step is not None and step.kind == 'coordinates' and ref[2] == 'Position':
+            return spans(ts, n, geometry_cache)[y0:y1]
+        if step is not None and step.kind == 'mapping':
+            return tile(step.inputs['Vector']) * max(abs(step.node.scale[0]), abs(step.node.scale[1]))
+        return 0.0
+
     for position, step in enumerate(program.steps):
         node, kind, inputs = step.node, step.kind, step.inputs
         if kind == 'coordinates':
@@ -195,7 +206,8 @@ def evaluate(ts, mask, n, y0, y1, cache, geometry_cache, u, v):
         elif kind == 'procedural':
             vector = np.broadcast_to(read(inputs['Vector']), (*shape, 3))
             value = procedural(node.kind, np.ascontiguousarray(vector[..., 0], F32),
-                               np.ascontiguousarray(vector[..., 1], F32), seed=int(node.seed), scale=float(node.scale))
+                               np.ascontiguousarray(vector[..., 1], F32), seed=int(node.seed), scale=float(node.scale),
+                               texel=tile(inputs['Vector']) / n if filtered(node.kind) else 0.)
         elif kind == 'text':
             from ..evaluation.text_source import ensure
             from ..core.image_manager import pixels

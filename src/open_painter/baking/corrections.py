@@ -221,6 +221,44 @@ def cage_positions(mesh, matrix_world, rasters, extrusion, direction_vector, bas
     return positions + direction * np.maximum(lengths, epsilon)[:, None], lift
 
 
+def unit_scale(matrix_world):
+    """The one factor an object's matrix scales lengths by, or None when its axes differ."""
+    scale = matrix_world.to_scale()
+    low, high = min(scale), max(scale)
+    return float((low + high) / 2) if low > 0 and high - low <= 1e-4 * high else None
+
+
+def world_cage(target, extrusion):
+    """An owned cage for a staged target copy whose axes are scaled unevenly.
+
+    Blender pushes its own cage out in the object's units, along normals it interpolates in
+    object space: under an uneven scale that is neither a world length nor the surface's own
+    direction. This cage is the surface as it stands in the world, moved ``extrusion`` along
+    its vertex normals there.
+    """
+    mesh = target.data.copy()
+    mesh[OWNER] = True
+    mesh.materials.clear()
+    mesh.transform(target.matrix_world)
+    count = len(mesh.vertices)
+    positions = np.empty((count, 3), np.float32)
+    mesh.vertices.foreach_get('co', positions.ravel())
+    normals = np.empty((count, 3), np.float32)
+    mesh.vertices.foreach_get('normal', normals.ravel())
+    if target.matrix_world.is_negative:
+        normals = -normals  # the mirrored faces keep their winding, and with it face inward
+    extent = float((positions.max(axis=0) - positions.min(axis=0)).max()) if count else 0.0
+    positions += normals * max(extrusion, 1e-4 * extent, 1e-5)
+    mesh.vertices.foreach_set('co', positions.ravel())
+    mesh.update()
+    cage = bpy.data.objects.new(f'{target.name} World Cage', mesh)
+    cage[OWNER] = True
+    cage[LIFT] = 0.0
+    cage.matrix_world.identity()
+    cage.hide_render = True
+    return cage
+
+
 def corrected_cage(ts, target, rasters, base_cage_object=None):
     """An owned cage object for a staged target copy, or None when no cage correction is painted.
 
@@ -502,6 +540,8 @@ def face_map(context, ts, flush=False):
     as the bake stages it — render modifier visibility and render subdivision levels — so the
     ids address the faces ``BakeStage.restrict`` keeps. ``flush`` as in ``rebake_region``."""
     from .render_geometry import scope
+    from ..core.udim import local_uv, source_uv
+    from ..geometry import shared_texels
     from ..geometry.snapshots import _triangle_arrays, view_layer_for
     from ..geometry.uv_rasterizer import rasterize
     n = int(ts.resolution)
@@ -512,17 +552,28 @@ def face_map(context, ts, flush=False):
     # ids from another evaluation of the lows would name other faces than the dirty texels.
     with context.temp_override(scene=scene, view_layer=view_layer_for(scene, lows)), \
             scope(context, lows, required=lows, flush=flush) as frozen:
+        slots = {obj: {ref.slot_index for ref in ts.assignments if ref.object == obj} for obj in lows}
+        surfaces, corners = [], []
         for obj in lows:
             mesh = frozen[obj].data
-            uv_layer = next((uv for uv in mesh.uv_layers if uv.active_render), mesh.uv_layers.active)
-            ids = np.full((n, n), -1, np.int64)
-            if uv_layer is not None and len(mesh.polygons):
+            uv = None
+            if len(mesh.uv_layers) and len(mesh.polygons):
                 mesh.calc_loop_triangles()
+                _, _, tri_material, tri_polygons = _triangle_arrays(mesh)
+                own = np.unique(tri_polygons[np.isin(tri_material, list(slots[obj]))])
+                uv = local_uv(mesh, ts, own)
+            corners.append(uv)
+            surfaces.append(None if uv is None else shared_texels.of_mesh(
+                mesh, frozen[obj].matrix_world, slots[obj], source_uv(mesh, ts), uv))
+        beneath = shared_texels.giving_way(surfaces, 1 / n) or [None] * len(lows)
+        for obj, uv, under in zip(lows, corners, beneath):
+            mesh = frozen[obj].data
+            ids = np.full((n, n), -1, np.int64)
+            if uv is not None:
                 _, tri_loops, tri_material, tri_polygons = _triangle_arrays(mesh)
-                slots = {ref.slot_index for ref in ts.assignments if ref.object == obj}
-                chosen = np.isin(tri_material, np.fromiter(slots, np.int32, len(slots)))
-                from ..core.udim import local_uv
-                uv = local_uv(mesh, ts, np.unique(tri_polygons[chosen]))
+                chosen = np.flatnonzero(np.isin(tri_material, list(slots[obj])))
+                if under is not None:   # as the bake draws them: the faces beneath others first
+                    chosen = chosen[np.argsort(~under[tri_polygons[chosen]], kind='stable')]
                 rows, cols, tris, _ = rasterize(uv[tri_loops[chosen]], n)
                 if len(rows):
                     ids[rows, cols] = tri_polygons[chosen][tris]

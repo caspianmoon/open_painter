@@ -161,6 +161,32 @@ for idname, kinds in (('OPMGNoise', ('VALUE', 'RIDGED', 'WARPED')), ('OPMGCells'
     for kind in kinds:
         source.kind = kind
         compare(scene, ts, f'{idname} {kind}', statistical=True)
+# Scratches are thinner than a texel here, so they are drawn as wide as one and fainter: read at a
+# point of each texel they would fall apart into dots of full strength.
+def strongest():
+    """How much of a texel the widest scratch covers: the mask lays white over a grey ground."""
+    drawn = cpu_channel(scene, ts)
+    return float((drawn.max() - drawn.min()) / (1 - drawn.min()))
+
+
+for kind in ('FINE_SCRATCHES', 'DRAG_SCRATCHES'):
+    clear()
+    source = node('OPMGSurface', kind=kind, scale=N / 20, seed=11)   # 20 texels a cell: strongest near .44
+    link(coordinates, source, 'UV', 'Vector')
+    to_output(source)
+    compare(scene, ts, f'OPMGSurface {kind}', statistical=True)
+    assert .2 < strongest() < .6, (kind, strongest(), 'dots, not faint lines')
+    mapped = node('OPMGMapping', scale=(3.0, .5))
+    link(coordinates, mapped, 'UV', 'Vector')
+    link(mapped, source, 'Vector', 'Vector')
+    source.scale = N / 60
+    compare(scene, ts, f'OPMGSurface {kind}, mapped', statistical=True)
+    assert .2 < strongest() < .6, (kind, strongest(), 'the mapping changed the size of a texel unnoticed')
+    link(coordinates, source, 'Position', 'Vector')   # each texel is as long as it is on the surface
+    from open_painter.painting.projection import spans
+    source.scale = N / 20 / float(np.median(spans(ts, N)[spans(ts, N) > 0]))
+    compare(scene, ts, f'OPMGSurface {kind} of the world position', statistical=True)
+    assert .1 < strongest() < .6, (kind, strongest(), 'dots, not faint lines, on the surface')
 for name in ('Position', 'Normal'):
     clear()
     source = node('OPMGNoise', kind='FBM', scale=3.0)

@@ -9,6 +9,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from mcp_mesh_tools import Line, bridge, fixture, ok, open_painter, refused, sessions, setup
+
 from open_painter.painting import stroke_raster
 
 
@@ -91,6 +92,7 @@ def main():
     assert len(json.loads(project.strokes[0].path_data)["points"]) == 3
     refused("changed since", "undo_change")
     from mathutils import Vector
+
     from open_painter.ui.path_tool import PathDraft
 
     class Projector:
@@ -114,9 +116,29 @@ def main():
     assert path.revision > revision and abs(json.loads(path.path_data)["points"][1][0] - 0.2) < 1e-5
     ok("paint_paths", paths=[seam], id="new:stitch")
     stroke = project.strokes[-1]
+    sid = stroke.id
+    layer = next(item.id for item in ts.layers if item.stroke_key == stroke.layer_key)
+
+    def pair():
+        bridge.session = sessions.Session(bpy.context, ("SET", "SCENE"), ts.id)
+        return [path["stroke"] for path in ok("get_material", layer=layer)["paths"]]
+
+    # A later session goes on with a path, also after an undo, until the artist changes it.
+    assert pair() == [sid]
+    ok("edit_path", stroke=sid, changes=dict(pitch=6))
+    assert pair() == [sid]
+    assert ok("edit_path", stroke=sid, changes=dict(pitch=5))["path"]["pitch"] == 5
+    ok("undo_change")
+    assert json.loads(project.strokes[-1].path_data)["pitch"] == 6 and pair() == [sid]
+    ok("paint_paths", paths=[dict(seam, points=[[-0.5, -1, 1], [0.5, -1, 1]])], id=layer)
+    assert len(pair()) == 2
+    ok("edit_path", stroke=sid, changes=dict(pitch=4))
+    stroke = next(s for s in project.strokes if s.id == sid)
     stroke.flow = 0.12
-    refused("artist changed", "edit_path", stroke=stroke.id, changes=dict(pitch=3))
+    refused("artist changed", "edit_path", stroke=sid, changes=dict(pitch=3))
     refused("changed since", "undo_change")
+    assert pair() == []
+    refused("current set", "edit_path", stroke=sid, changes=dict(pitch=3))
     bridge.disconnect()
     print("MCP_PATHS_PASS", flush=True)
 

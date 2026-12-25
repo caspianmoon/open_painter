@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from ..constants import EDGE_GENERATORS
 from .document import clone, defaults
 from .schema import AuthoringError
 
@@ -66,7 +67,7 @@ def new_layer(identifier, name, kind="FILL", parent_id=""):
 
 def expand(identifier, root_id, parent_id, seed, map_mode, allocate, available, length=1):
     """Trusted catalog expansion; image sources resolve only during the commit."""
-    from ..smart_materials.composer import validate, masks_for, _seed
+    from ..smart_materials.composer import MAP_REQUIREMENTS, mask_fields, masks_for, validate, _seed
     from ..texture_engine.procedurals import ALIASES
     data = records().get(identifier)
     if data is None:
@@ -120,6 +121,11 @@ def expand(identifier, root_id, parent_id, seed, map_mode, allocate, available, 
                     prop["detail_image"] = {"$source": detail["id"]}
                     prop["scale"] = list(detail.get("scale", (1, 1)))
                     prop["procedural_height" if key == "HEIGHT" else "procedural_detail"] = amplitude / .35 if key == "ROUGHNESS" else amplitude
+            field = spec.get("channel_procedurals", {}).get(key)
+            if field:
+                prop.update(procedural=ALIASES.get(field["id"], field["id"]),
+                            procedural_scale=field.get("scale", spec["scale"]),
+                            procedural_detail=field.get("detail", spec["detail"]))
             if key == "HEIGHT" and "height_range" in spec:
                 prop["procedural_height"] = 1
                 effect = defaults("OP_TextureEffect")
@@ -127,20 +133,14 @@ def expand(identifier, root_id, parent_id, seed, map_mode, allocate, available, 
                               output_black=spec["height_range"][0], output_white=spec["height_range"][1])
                 prop["effects"].append(effect)
         for number, settings in enumerate(masks_for(spec)):
-            if settings.get("optional") and settings["kind"] not in available:
+            # A baked mask names its map; a generator reads the maps it requires.
+            if settings.get("optional") and not MAP_REQUIREMENTS[settings["kind"]] <= set(available):
                 continue
             mask = defaults("OP_Mask")
             kind = settings["kind"]
             mask.update(id=allocate(f"mask-{index}-{number}"), name=kind.replace("_", " ").title(),
                         source="BAKED" if settings.get("baked") else "GENERATOR",
-                        amount=settings["amount"], noise_scale=settings["scale"],
-                        contrast=settings.get("contrast", 3), noise_strength=settings.get("noise_strength", .2),
-                        seed=settings.get("seed", (own_seed + number * 104729) & 0x7fffffff),
-                        invert=settings.get("invert", False), black=settings.get("black", 0),
-                        white=settings.get("white", 1), strength=settings.get("strength", 1),
-                        operation=settings.get("operation", "NORMAL"),
-                        projection=settings.get("projection", "UV"),
-                        triplanar_hardness=settings.get("triplanar_hardness", 4))
+                        **mask_fields(settings, number, own_seed))
             mask["map_type" if settings.get("baked") else "generator"] = kind
             if settings.get("procedural"):
                 mask.update(source="PROCEDURAL", procedural=ALIASES.get(settings["procedural"], settings["procedural"]))
@@ -150,7 +150,7 @@ def expand(identifier, root_id, parent_id, seed, map_mode, allocate, available, 
             if "uv_scale" in settings:
                 mask["scale"] = list(settings["uv_scale"])
             if map_mode == "LIVE" and mask["source"] == "GENERATOR":
-                if kind in {"EDGE_WEAR", "CHIPS"}:
+                if kind in EDGE_GENERATORS:
                     mask["edge_source"] = "LIVE"
                     mask["influence"].update(kind="EDGE", mode="LIVE", resolution="256", distance=max(.0001, length * .01))
                 elif kind in {"CAVITY_DIRT", "RUST", "DIRT", "DUST"}:

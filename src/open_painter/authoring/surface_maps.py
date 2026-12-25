@@ -12,7 +12,7 @@ from ..utils.digest import sha256
 MAPPING = ('projection', 'scale', 'offset', 'rotation', 'tiling', 'filtering',
            'triplanar_hardness', 'material_mapping_version', 'material_meters_per_unit',
            'material_image_extent_m', 'material_frame', 'material_origin',
-           'material_axis_u', 'material_axis_v', 'material_directional')
+           'material_axis_u', 'material_axis_v', 'material_directional', 'material_member_offset')
 
 
 def source_info(source, images):

@@ -11,7 +11,7 @@ from .program import build
 
 def emit(graph, mask):
     """The coverage of ``mask``'s graph in the unit being compiled (``graph``: an EngineGraph)."""
-    from ..evaluation.engine.procedural_glsl import canonical
+    from ..evaluation.engine.procedural_glsl import FILTERED, canonical
     program = build(mask.node_group)
     tree = mask.node_group.name
     outputs = {}
@@ -26,6 +26,19 @@ def emit(graph, mask):
         if ref[0] == 'uv':
             return graph.coord_uv()
         return number(ref[1], 'default_value')
+
+    def tile(ref):
+        """How long one UV tile is in these coordinates; None where they are neither the layout's
+        nor the surface's."""
+        step = program.steps[ref[1]] if ref[0] == 'link' else None
+        if ref[0] == 'uv' or (step is not None and step.kind == 'coordinates' and ref[2] == 'UV'):
+            return 1.0
+        if step is not None and step.kind == 'coordinates' and ref[2] == 'Position':
+            return graph.coord_span()
+        if step is not None and step.kind == 'mapping' and (inner := tile(step.inputs['Vector'])) is not None:
+            wide, high = (math('ABSOLUTE', number(step.node, 'scale', axis)) for axis in (0, 1))
+            return math('MULTIPLY', inner, math('MAXIMUM', wide, high))
+        return None
 
     def clamp(value):
         return math('MINIMUM', math('MAXIMUM', value, 0.0), 1.0)
@@ -44,8 +57,10 @@ def emit(graph, mask):
             if kind == 'value':
                 value = number(node, 'value')
             elif kind == 'procedural':
-                value = graph._procedural(canonical(node.kind), read(inputs['Vector']), number(node, 'scale'),
-                                          graph.native_seed(node, 'seed', tree))
+                named = canonical(node.kind)
+                value = graph._procedural(named, read(inputs['Vector']), number(node, 'scale'),
+                                          graph.native_seed(node, 'seed', tree),
+                                          tile(inputs['Vector']) if named in FILTERED else None)
             elif kind == 'text':
                 from ..evaluation.text_source import ensure
                 getter = lambda node=node: ensure(node.text, int(graph.ts.resolution))

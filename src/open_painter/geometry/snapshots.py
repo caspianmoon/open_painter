@@ -61,6 +61,34 @@ def evaluable(scene, objects):
     return [obj for obj in objects if any(has_base(obj) for has_base in tests)]
 
 
+def _settled(obj):
+    """Whether ``obj``'s own transform is all that places it: nothing animates or constrains it."""
+    data = obj.animation_data
+    animated = data is not None and (data.action is not None or len(data.drivers) or len(data.nla_tracks))
+    return not animated and not len(obj.constraints) and obj.parent_type == 'OBJECT'
+
+
+def resting_world(obj):
+    """The world matrix of an object no view layer evaluates (hidden collection, disabled in
+    viewports).
+
+    Blender leaves ``matrix_world`` of such an object as it last was, and an object that was
+    hidden since it was made (a script-built high-poly or level of detail) never got one: it
+    reads as the identity however the object is placed. The object's own transform, on its
+    parent's, is what an evaluation would give. Something animated, constrained or parented
+    to a bone or vertex keeps the stored matrix: only an evaluation knows where that is.
+    """
+    if not _settled(obj):
+        return obj.matrix_world.copy()
+    if obj.parent is None:
+        return obj.matrix_basis.copy()
+    return resting_world(obj.parent) @ obj.matrix_parent_inverse @ obj.matrix_basis
+
+
+class NotEvaluated(ValueError):
+    """No view layer evaluates an object: there is nothing to measure until one shows it again."""
+
+
 def _evaluation(scene, objects):
     """(view layer, its depsgraph) of the first layer (the artist's own first) that evaluates
     every object.
@@ -84,8 +112,8 @@ def _evaluation(scene, objects):
             if absent is None:
                 return layer, depsgraph
         missing = missing or absent
-    raise ValueError(f'{missing.name} is not evaluated in any view layer of {scene.name} '
-                     '(excluded collection or disabled in viewports).')
+    raise NotEvaluated(f'{missing.name} is not evaluated in any view layer of {scene.name} '
+                       '(excluded collection or disabled in viewports).')
 
 
 def depsgraph_for(scene, objects):

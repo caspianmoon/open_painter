@@ -74,15 +74,17 @@ scene.camera = camera
 texture_set = sets.create(scene, "Smart mask preview", 1024)
 sets.assign(scene, texture_set, mesh)
 texture_set.bake.selected_to_active = False
+texture_set.bake.device = "CPU"
 texture_set.bake.normal = False
 texture_set.bake.ao = texture_set.bake.curvature = True
-texture_set.bake.curvature_width = 6
+# Wide enough to read in a thumbnail, and for each bevel to count as one edge.
+texture_set.bake.mean_curvature_distance = .08
 texture_set.bake.samples = 32
 bpy.context.view_layer.update()
 bake_selected(bpy.context, texture_set)
 for kind in ("POSITION", "WORLD_NORMAL"):
     register_map(texture_set, kind, bake_utility(texture_set, kind))
-assert {item.kind for item in texture_set.baked_maps} == {"AO", "CURVATURE", "POSITION", "WORLD_NORMAL"}
+assert {"AO", "CURVATURE", "POSITION", "WORLD_NORMAL"} <= {item.kind for item in texture_set.baked_maps}
 
 layer = layer_stack.add(texture_set, "FILL", "Preview mask output")
 preview_material = bpy.data.materials.new("Grayscale texture display")

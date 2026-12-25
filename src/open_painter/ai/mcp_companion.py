@@ -76,6 +76,8 @@ class Desk:
         self.blender, self.hold = blender, hold
         self.job = None  # the request Blender is working on
         self.last = None  # the last finished job that outlived its request
+        self.seen = False  # job_status has answered with ``last``
+        self.direct = False  # a request has answered within its hold
 
     def collect(self):
         for message in self.blender.take():
@@ -111,7 +113,7 @@ class Desk:
         """Keep a job that finished while nobody was waiting for it."""
         self.collect()
         if self.job and self.job["result"] is not None:
-            self.last, self.job = self.job, None
+            self.last, self.job, self.seen = self.job, None, False
 
     def status(self):
         self.settle()
@@ -121,7 +123,13 @@ class Desk:
                 return self.running()
             self.last = done
         if self.last is None:
+            if self.direct:
+                return {
+                    "status": "Idle",
+                    "message": "No job is running: the last request answered at once.",
+                }
             return {"status": "Idle", "message": "No job has run in this session."}
+        self.seen = True
         result = self.last["result"]
         return result if "error" in result else dict({"tool": self.last["tool"]}, **result)
 
@@ -137,11 +145,18 @@ class Desk:
                 "error": f"Blender is still working on {self.job['tool']} "
                 f"({self.job['progress']}). Call job_status first."
             }
+        if self.seen:
+            # A result that was read gives way to newer work, so job_status never answers a
+            # request with a job older than it. One nobody read yet stays to be read.
+            self.last, self.seen = None, False
         self.job = dict(id=request["id"], tool=name, progress="Starting", result=None)
         # Never forward credentials, replies from other requests or arbitrary IPC actions.
         self.blender.emit(event="request", job=request, arrived=time.monotonic())
         done = self.wait()
-        return self.running() if done is None else done["result"]
+        if done is None:
+            return self.running()
+        self.direct = True
+        return done["result"]
 
 
 def packed(identifier, result):

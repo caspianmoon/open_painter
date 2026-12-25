@@ -44,6 +44,17 @@ int main(void) {
            strstr(source, "op_procedural_cellular"));
     assert(!strstr(source, "op_procedural_fingerprints"));
     op_ir_free(source);
+    /* A pattern reads two coordinates, noise in space all three. */
+    assert(op_ir_compile(nodes, 5, &target, 1, &source) == OP_OK && strstr(source, "cellular(v3.xy, "));
+    op_ir_free(source);
+    snprintf(nodes[4].operation, sizeof nodes[4].operation, "%s", "WEAR_BREAKUP");
+    assert(op_ir_compile(nodes, 5, &target, 1, &source) == OP_OK &&
+           strstr(source, "op_procedural_wear_breakup(v3, "));
+    op_ir_free(source);
+    assert(op_ir_field("WEAR_BREAKUP", &source) == OP_OK && strstr(source, "(vec3(uv, 0.0), "));
+    op_ir_free(source);
+    source = NULL;
+    assert(op_ir_field("NOT_A_PATTERN", &source) == OP_UNSUPPORTED && !source);
     target.alpha = 10;
     assert(op_ir_compile(nodes, 5, &target, 1, &source) == OP_VALIDATION_FAILED && !source);
     puts("PASS test_ir");

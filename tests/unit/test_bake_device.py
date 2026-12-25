@@ -1,7 +1,8 @@
-"""Bake device policy: GPU only when Cycles has an enabled device; CPU otherwise."""
+"""Bake device policy: GPU only when Cycles has an enabled device and the part is worth it."""
 
 import importlib.util
 import logging
+import os
 import sys
 import types
 import unittest
@@ -123,6 +124,65 @@ class GpuAvailableTests(unittest.TestCase):
             device, note = devices.resolve(scene("GPU"), devices.AUTO)
         self.assertEqual(device, "CPU")
         self.assertIsNone(note)
+
+
+class SmallArraysTests(unittest.TestCase):
+    """Cycles reads its growth switch while a bake runs; afterwards nothing of it is left."""
+
+    def test_cycles_may_not_grow_during_a_bake(self):
+        with patch.dict(os.environ):
+            os.environ.pop(devices.METAL_GROWTH, None)
+            with devices.small_arrays():
+                self.assertEqual(os.environ[devices.METAL_GROWTH], "0")
+            self.assertNotIn(devices.METAL_GROWTH, os.environ)
+
+    def test_a_failed_bake_leaves_nothing_behind(self):
+        with patch.dict(os.environ):
+            os.environ.pop(devices.METAL_GROWTH, None)
+            with self.assertRaises(RuntimeError), devices.small_arrays():
+                raise RuntimeError("Cycles failed")
+            self.assertNotIn(devices.METAL_GROWTH, os.environ)
+
+    def test_the_artists_own_value_stays(self):
+        with patch.dict(os.environ, {devices.METAL_GROWTH: "50"}):
+            with devices.small_arrays():
+                self.assertEqual(os.environ[devices.METAL_GROWTH], "50")
+            self.assertEqual(os.environ[devices.METAL_GROWTH], "50")
+
+
+class HeavyTests(unittest.TestCase):
+    """Auto sends a part to the GPU only when its bake session pays for starting one."""
+
+    def test_one_small_part_of_many_stays_on_the_cpu(self):
+        # One of 43 parts sharing a 1024 atlas, at the default 16 samples, on 11 threads.
+        self.assertFalse(devices.heavy(17_000, 16, 11))
+        self.assertFalse(devices.heavy(17_000, 16, 11, bevel=12))
+
+    def test_a_part_filling_the_atlas_goes_to_the_gpu(self):
+        self.assertTrue(devices.heavy(0.69 * 1024 * 1024, 16, 11))
+        self.assertTrue(devices.heavy(0.69 * 512 * 512, 16, 11, bevel=12))
+
+    def test_the_bar_is_half_a_second_of_cpu_time(self):
+        bar = devices.GPU_SECONDS * devices.THREAD_RATE
+        self.assertEqual(bar, 250_000)
+        self.assertFalse(devices.heavy(bar - 1, 1, 1))
+        self.assertTrue(devices.heavy(bar, 1, 1))
+        # Samples multiply the work; threads divide it.
+        self.assertTrue(devices.heavy(bar / 16, 16, 1))
+        self.assertFalse(devices.heavy(bar, 1, 2))
+        self.assertTrue(devices.heavy(bar * 2, 1, 2))
+
+    def test_a_machine_that_reports_no_threads_counts_as_one(self):
+        self.assertTrue(devices.heavy(250_000, 1, 0))
+
+    def test_each_bevel_ray_weighs_a_third_of_a_sample(self):
+        # 100 thousand texels at 16 samples: 1.6 million, under the 2 million of 8 threads.
+        self.assertFalse(devices.heavy(100_000, 16, 8))
+        self.assertFalse(devices.heavy(100_000, 16, 8, bevel=3))    # three rays: one sample's worth
+        self.assertTrue(devices.heavy(100_000, 16, 8, bevel=12))    # the curvature set: four
+        self.assertTrue(devices.heavy(100_000, 16, 8, bevel=4))     # 2.13 million
+        # A Bevel node never makes a bake lighter than its plain pass.
+        self.assertTrue(devices.heavy(125_000, 16, 8, bevel=2))
 
 
 if __name__ == "__main__":

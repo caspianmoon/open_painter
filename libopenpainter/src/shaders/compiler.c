@@ -280,8 +280,8 @@ static op_status_t node(text *b, const op_ir_node_t *nodes, uint32_t i) {
         int k = catalog_find(n->operation);
         if (k < 0)
             return OP_UNSUPPORTED;
-        emit(b, "%s(v%u.xy, v%u, (uint(floor(v%u + 0.5)) * 65536u + uint(floor(v%u + 0.5))))",
-             catalog[k].function, a, d, c, s);
+        emit(b, "%s(v%u%s, v%u, (uint(floor(v%u + 0.5)) * 65536u + uint(floor(v%u + 0.5))))",
+             catalog[k].function, a, catalog[k].spatial ? "" : ".xy", d, c, s);
         break;
     }
     case OP_IR_FETCH:
@@ -428,10 +428,11 @@ op_status_t op_ir_field(const char *kind, char **source) {
     append(&b,
            "void main() {\n  vec2 uv = (gl_FragCoord.xy + op_params.p[1].xy) / op_params.p[1].z;\n"
            "  uint seed = uint(op_params.p[0].y) * 65536u + uint(op_params.p[0].z);\n");
+    const char *at = catalog[k].spatial ? "vec3(uv, 0.0)" : "uv";
     emit(&b,
-         "  op_out0 = vec4(%s(uv, op_params.p[0].x, seed), %s(uv, op_params.p[0].x, seed + 37u), "
+         "  op_out0 = vec4(%s(%s, op_params.p[0].x, seed), %s(%s, op_params.p[0].x, seed + 37u), "
          "0.0, 1.0);\n}",
-         catalog[k].function, catalog[k].function);
+         catalog[k].function, at, catalog[k].function, at);
     if (b.failed) {
         free(b.data);
         return OP_RESOURCE_EXHAUSTED;

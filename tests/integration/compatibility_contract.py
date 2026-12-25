@@ -134,11 +134,12 @@ def check(name, **facts):
     print(f"COMPATIBILITY {name}: PASS {facts}", flush=True)
 
 
-assert project.format_version == 3, project.format_version
+from open_painter.properties.mesh_selector import FORMAT_VERSION
+assert project.format_version == FORMAT_VERSION, project.format_version
 migrated = {ts.name: ts.export.padding_migrated for ts in project.texture_sets}
 assert all(migrated.values()), migrated
 assert all(ts.export.padding_mode == "AUTOMATIC" for ts in project.texture_sets)
-check("migration to format 3 is explicit and visible", migrated=migrated)
+check("the migration to today's format is explicit and visible", migrated=migrated)
 
 serials_before = {ts.name: ts.edit_serial for ts in project.texture_sets}
 revisions_before = [(s.id, s.revision) for s in project.strokes]

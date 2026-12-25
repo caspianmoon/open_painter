@@ -30,6 +30,21 @@ _NODE = struct.Struct('<II8I4I4d64s')
 assert _NODE.size == C.sizeof(Node)
 
 
+class UnknownPattern(glsl.Unsupported):
+    """The library was built from an older pattern catalog than this add-on's."""
+
+
+def knows(lib, kind):
+    """Whether the library's frozen catalog has a pattern; asked once per library."""
+    known = lib.__dict__.setdefault('_op_patterns', {})
+    if kind not in known:
+        try:
+            known[kind] = bool(field_source(kind, lib))
+        except (RuntimeError, ValueError):   # NativeError, or the compiled binding's own
+            known[kind] = False
+    return known[kind]
+
+
 class Snapshot(glsl.Translator):
     def __init__(self, lib, graph, unit, inline=frozenset()):
         super().__init__(graph, unit, inline)
@@ -171,6 +186,8 @@ class Snapshot(glsl.Translator):
         from ..evaluation.engine.procedural_glsl import canonical
         # Canonicalization is a project-format alias mapping, not shader codegen.
         kind = canonical(node.kind)
+        if not knows(self.lib, kind):
+            raise UnknownPattern(f'Procedural source {node.kind} is not in the native library')
         inputs = (self.input(node.inputs['Vector'], VECTOR),) + tuple(self.input(node.inputs[k], VALUE) for k in ('Scale', 'Seed High', 'Seed Low'))
         self._set(node.outputs[0], self.add(PROCEDURAL, VALUE, inputs, operation=kind), VALUE)
 
@@ -189,6 +206,9 @@ class Snapshot(glsl.Translator):
                 self._set(socket, self.add(UV, VECTOR), VECTOR)
             elif name in {'Position', 'Normal'}:
                 self._set(socket, self._geometry(name.lower()), VECTOR)
+            elif name == 'Span':
+                fetch = self.add(FETCH, RGBA, aux=(self.sampler(('geometry', 'position'), 'position'), 1))
+                self._set(socket, self.add(COMPONENT, VALUE, (fetch,), (3,)), VALUE)
             elif name in {'In', 'In:Alpha', 'Grouped', 'Grouped:Alpha'}:
                 kind = 'backdrop' if name.startswith('In') else 'grouped'
                 fetch = self.add(FETCH, RGBA, aux=(self.sampler(kind, kind), 1))
@@ -303,9 +323,9 @@ def fixed_source(name, fallback):
     return value.decode('utf-8')
 
 
-def field_source(kind):
+def field_source(kind, lib=None):
     from .lifecycle import active_library
-    lib = active_library()
+    lib = lib if lib is not None else active_library()
     if lib is None:
         return None
     binding = getattr(lib, '_op_binding', None)

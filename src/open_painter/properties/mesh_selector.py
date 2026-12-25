@@ -10,8 +10,10 @@ from ..core.layer_store import project_of as _project_of
 # radians. Files before it (0.9.6 and the first 0.9.7 builds) stored degrees under
 # the same properties; ``migrate_angles`` converts them once on load. 3 (0.13) adds
 # export UV padding: a file from before it exports with Automatic padding, and the
-# Export view says so until the artist picks a mode.
-FORMAT_VERSION = 3
+# Export view says so until the artist picks a mode. 4 (0.20) lets patterns be finer
+# than 512 cells and coarser than one: ``physical.keep_sizes`` gives the Physical sizes
+# of a file from before it the cells they were seen with.
+FORMAT_VERSION = 4
 ANGLES = ('angle', 'softness')
 
 KINDS = [

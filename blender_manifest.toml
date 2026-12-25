@@ -1,8 +1,8 @@
 schema_version = "1.0.0"
 id = "open_painter"
-version = "0.19.0"
+version = "0.20.0"
 name = "Open Painter"
-tagline = "Layer, bake, paint and export PBR texture sets"
+tagline = "Texture models with an AI assistant: layers, bakes, PBR export"
 maintainer = "Open Painter contributors"
 type = "add-on"
 tags = ["Material", "Paint"]
@@ -12,4 +12,4 @@ copyright = ["2026 Open Painter contributors"]
 website = "https://openpainter.dev"
 [permissions]
 files = "Save smart materials and export textures to a chosen folder"
-network = "Connect Material Director or pair an AI client with the local add-on through the Open Painter MCP relay"
+network = "Pair an AI assistant and connect Material Director"

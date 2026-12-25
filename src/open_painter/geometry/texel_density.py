@@ -26,3 +26,19 @@ def measure(ts,sampling=128):
         texels_per_world_unit=float(int(ts.resolution)*np.sqrt(uv_area/max(world_area,1e-12))),
         sampled_occupancy=float(occupied.mean()),sampling=sampling,outside_triangles=outside,
         note='UV area sum includes intentional overlaps; occupancy is a sampled estimate')
+
+
+def stretch(ts):
+    """Meshes of the set whose UV layout does not follow their surface, the worst first.
+
+    Each is (object, how many times more texture its most stretched face gets one way than
+    the other), measured on the shape the scene shows: an object's scale counts.
+    """
+    from .uv_stretch import stretched
+    found=[]
+    with targets(ts) as entries:
+        for entry in entries:
+            worst=stretched(entry['positions'][entry['tri_vertices']],entry['uv'][entry['tri_loops']])
+            if worst is not None:
+                found.append((entry['object'],worst))
+    return sorted(found,key=lambda item:-item[1])

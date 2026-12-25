@@ -39,16 +39,14 @@ def main():
             env = isolated_environment(profile)
             cap = max(args.cap_gb, MEMORY_CAPS_GB.get(name, 0.0))
             command = [sys.executable, str(ROOT / 'scripts/run_guarded.py'), '--cap-gb', str(cap),
-                       '--start-gb', str(args.start_gb), '--wait-seconds', '120', '--', args.blender, '--background',
-                       '--factory-startup', *(['--gpu-backend', args.gpu_backend] if args.gpu_backend else []),
+                       '--start-gb', str(args.start_gb), '--wait-seconds', '120', '--timeout-seconds', str(args.timeout),
+                       '--', args.blender, '--background', '--factory-startup', *(['--gpu-backend', args.gpu_backend] if args.gpu_backend else []),
                        '--python-exit-code', '1', '--python', str(ROOT / 'tests/integration' / name)]
             log = out / (name + '.log')
             with log.open('w') as handle:
-                try:
-                    code = subprocess.run(command, cwd=ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT,
-                                          timeout=args.timeout).returncode
-                except subprocess.TimeoutExpired:
-                    code = 'timeout'
+                # The guard ends the whole process tree at the limit. A limit here would end the
+                # guard alone and leave its Blender running without one.
+                code = subprocess.run(command, cwd=ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT).returncode
         print(f'{name}: {"PASS" if code == 0 else f"FAIL ({code})"}', flush=True)
         if code != 0:
             failed.append(name)

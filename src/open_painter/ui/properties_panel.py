@@ -1,5 +1,6 @@
 import bpy
 
+from ..constants import EDGE_GENERATORS
 from ..core.image_manager import create
 from ..core.layer_stack import active, invalidate
 from ..core.project_manager import active_set, require_set
@@ -176,6 +177,9 @@ class OP_OT_mask(SafeOperator, bpy.types.Operator):
             elif self.source == "PROCEDURAL":
                 mask.procedural = "FBM"
                 mask.name = "FBM"
+            elif self.source == "GENERATOR":
+                from ..smart_masks.library import begin_wear
+                begin_wear(mask)
             if self.source in {"PAINT", "FILL"}:
                 mask.image = create(
                     f"{ts.name}_{layer.name}_Mask",
@@ -495,7 +499,7 @@ def draw_mask_settings(layout, context, ts, layer, mask):
                 for name in ('material_origin', 'material_axis_u', 'material_axis_v'):
                     layout.prop(mask, name)
             from ..authoring.physical_space import resolution_diagnostic
-            diagnostic = resolution_diagnostic(ts, mask.material_period_m)
+            diagnostic = resolution_diagnostic(ts, mask.material_period_m, mask.procedural)
             if diagnostic['status'] == 'UNDER_RESOLVED':
                 layout.label(text='Pattern is under-resolved by these UVs', icon='ERROR')
             if mask.procedural == 'DOTS':
@@ -529,7 +533,7 @@ def draw_mask_settings(layout, context, ts, layer, mask):
             row = layout.row(align=True)
             row.prop(mask,"id_color",text="Selected ID Color")
             row.operator("open_painter.choose_baked_id", text="", icon="VIEWZOOM")
-        if mask.generator in {"EDGE_WEAR", "CHIPS"}:
+        if mask.generator in EDGE_GENERATORS:
             from ..constants import OWNER
 
             if mask.edge_source == 'LIVE':
@@ -577,10 +581,12 @@ def draw_mask_settings(layout, context, ts, layer, mask):
 
     if mask.source in {"GENERATOR", "NOISE"} and not (mask.source == "GENERATOR" and mask.generator == "AGE"):
         from .physical_scale import draw_size
-        for name in ("amount", "contrast"):
+        # Plain noise reads its size and seed only; its levels below shape it.
+        generated = mask.source == "GENERATOR"
+        for name in ("amount", "contrast") if generated else ():
             layout.prop(mask, name)
         draw_size(layout, ts, mask, "noise_scale", "feature_size", "Feature Size")
-        for name in ("noise_strength", "seed"):
+        for name in ("noise_strength", "seed") if generated else ("seed",):
             layout.prop(mask, name)
     for name in ("operation", "invert", "black", "white", "strength"):
         layout.prop(mask, name)

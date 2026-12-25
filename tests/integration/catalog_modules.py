@@ -42,12 +42,13 @@ first_id = composer.apply(ts, 'Worn Painted Metal').id
 second_id = composer.apply(ts, 'Worn Painted Metal').id
 first, second = layer_by_id(first_id), layer_by_id(second_id)
 assert first.module_id == composer.catalog_module_id('Worn Painted Metal') == second.module_id
-assert first.module_source == 'catalog:Worn Painted Metal' and first.module_version == 1
+assert first.module_source == 'catalog:Worn Painted Metal'
+assert first.module_version == CATALOG['Worn Painted Metal']['version']
 assert first.module_instance and first.module_instance != second.module_instance
 plain = lambda folder: sorted(modules.plain_id(layer.id, folder.module_instance) for layer in modules.subtree(ts, folder.id))
 assert plain(first) == plain(second), 'the same recipe must build the same module ids'
 assert {layer.id for layer in modules.subtree(ts, first.id)}.isdisjoint({layer.id for layer in modules.subtree(ts, second.id)})
-assert modules.read_base(first.module_id, 1) is not None
+assert modules.read_base(first.module_id, first.module_version) is not None
 assert not issues(ts)
 for name in list(CATALOG)[:6]:
     folder = layer_by_id(composer.apply(ts, name).id)
@@ -78,14 +79,15 @@ folder_id, damage_id, rust_id, dirt_id = folder.id, damage.id, rust.id, dirt.id
 layer_by_id(dirt_id).opacity = .8                            # a user edit on the instance
 before = render()
 original = composer.MODULES['Damage']
-bumped = dict(original, version=2, layers=[dict(spec, roughness=(.99 if spec['name'] == 'Rust' else spec['roughness']))
-                                          for spec in original['layers']])
+newer = original['version'] + 1
+bumped = dict(original, version=newer, layers=[dict(spec, roughness=(.99 if spec['name'] == 'Rust' else spec['roughness']))
+                                               for spec in original['layers']])
 composer.MODULES['Damage'] = bumped
 try:
     assert modules.update_available(ts, layer_by_id(damage_id), {})
     version, conflicts = modules.update_catalog(ts, layer_by_id(damage_id))
-    assert version == 2 and conflicts == [], conflicts
-    assert layer_by_id(damage_id).module_version == 2
+    assert version == newer and conflicts == [], conflicts
+    assert layer_by_id(damage_id).module_version == newer
     assert abs(layer_by_id(rust_id).opacity - .35) < 1e-6, 'the recipe override was lost'
     assert abs(layer_by_id(dirt_id).opacity - .8) < 1e-6, 'the user edit was lost'
     assert abs(stack.channel_for(layer_by_id(rust_id), 'ROUGHNESS').value - .99) < 1e-6, 'the definition change was not applied'
@@ -98,7 +100,7 @@ try:
     version, conflicts = modules.update_catalog(ts, layer_by_id(folder_id))
     assert version == 2 and conflicts == [], conflicts
     assert {layer.id for layer in modules.subtree(ts, layer_by_id(damage_id).id)} == nested_ids
-    assert layer_by_id(damage_id).module_version == 2, 'the nested instance was replaced by the outer update'
+    assert layer_by_id(damage_id).module_version == newer, 'the nested instance was replaced by the outer update'
     assert abs(layer_by_id(dirt_id).opacity - .8) < 1e-6
     np.testing.assert_allclose(render(), after, atol=1e-6)
     # A duplicated recipe instance is its own instance: a fresh token, the nested Damage token
@@ -115,10 +117,10 @@ try:
     assert not issues(ts)
     copied_damage_id = copied_damage.id
     CATALOG['Test Steel'] = dict(custom, version=3)
-    composer.MODULES['Damage'] = dict(bumped, version=3)
+    composer.MODULES['Damage'] = dict(bumped, version=newer + 1)
     version, conflicts = modules.update_catalog(ts, layer_by_id(copied_damage_id))
-    assert version == 3 and conflicts == [], conflicts
-    assert layer_by_id(copied_damage_id).module_version == 3
+    assert version == newer + 1 and conflicts == [], conflicts
+    assert layer_by_id(copied_damage_id).module_version == newer + 1
     assert abs(next(layer for layer in modules.subtree(ts, copied_damage_id) if layer.name == 'Dirt Copy').opacity - .8) < 1e-6
     assert layer_by_id(dirt_id).module_version == 0 and abs(layer_by_id(dirt_id).opacity - .8) < 1e-6, 'the original is untouched'
     assert not issues(ts)
@@ -166,5 +168,94 @@ assert scene.open_painter.status.count('already') == len(modules.instances(ts, l
 assert bpy.ops.open_painter.module_update('EXEC_DEFAULT', True) == {'FINISHED'}
 assert scene.open_painter.status.count('already') == 1, scene.open_painter.status
 print('CATALOG_MODULES update buttons forget replace: PASS', flush=True)
+
+# The update builds the folder anew. Read afterwards, the old one is freed memory, which often still
+# answers and sometimes ends Blender: its name for the message is read before.
+from types import SimpleNamespace
+from unittest import mock
+from open_painter.ui import modules as module_ui
+
+
+class Replaced:
+    id, module_id, module_version, freed = 'f', 'm', 1, False
+
+    @property
+    def name(self):
+        assert not self.freed, 'the folder is read after the update replaced it'
+        return 'Old rust'
+
+
+def update(ts, root, *args, **kwargs):
+    root.freed = True
+    return 2, []
+
+
+for library in (True, False):
+    folder, said = Replaced(), []
+    button = SimpleNamespace(all_instances=False, replace=True, report=lambda kind, text: said.append(text))
+    with mock.patch.multiple(module_ui, _root=lambda context: (SimpleNamespace(layers=[folder]), folder),
+                             _redraw=lambda *args: None), \
+         mock.patch.multiple(module_ui.modules, update=update, update_catalog=update,
+                             catalog_name=lambda root: '' if library else 'Damage',
+                             catalog_definition=lambda name: {'version': 2},
+                             library_index=lambda context: {'m': {'version': 2, 'path': 'x'}}):
+        module_ui.OP_OT_module_update.run(button, bpy.context)
+    assert said == ['Old rust → v2'], said
+print('CATALOG_MODULES an update reads nothing it replaced: PASS', flush=True)
+
+# 5. A folder keeps the layers of the version that built it; its master controls are today's.
+from open_painter.smart_materials import controls
+ts.layers.clear()
+ts.active_layer = -1
+
+
+def built_by(name, layers):
+    """The folder ``name`` as an earlier version with ``layers`` left it in a file."""
+    current = CATALOG[name]
+    CATALOG[name] = dict(current, version=1, layers=layers)
+    try:
+        return layer_by_id(composer.apply(ts, name).id)
+    finally:
+        CATALOG[name] = current
+
+
+specs = CATALOG['Worn Painted Metal']['layers']
+older = built_by('Worn Painted Metal', [spec for spec in specs if spec['name'] != 'Primer'])
+offered = {b.control.label: b for b in controls.bindings(ts, older)}
+assert 'Bare Metal' not in offered and all(b.ok for b in offered.values()), [(l, b.reason) for l, b in offered.items() if not b.ok]
+older_id = older.id
+whole = {b.control.label: b for b in controls.bindings(ts, layer_by_id(composer.apply(ts, 'Worn Painted Metal').id))}
+assert whole['Bare Metal'].ok and set(whole) == set(offered) | {'Bare Metal'}
+assert {label: b.index for label, b in offered.items()} == {label: whole[label].index for label in offered}, 'a control moved'
+# One that was deleted from a folder that had it is still listed, with the reason.
+primer = next(layer for layer in ts.layers if layer.name == 'Primer')
+owner_id = primer.parent_id
+ts.active_layer = stack.index_of(ts, primer.id)
+assert bpy.ops.open_painter.layer(action='DELETE') == {'FINISHED'}
+gone = next(b for b in controls.bindings(ts, layer_by_id(owner_id)) if b.control.label == 'Bare Metal')
+assert not gone.ok and 'deleted' in gone.reason, gone
+# A coat from before its stains and crumbs keeps the slider of what it lost, and moves only what it has.
+bare = built_by('Heavy Chipped Paint', [spec for spec in CATALOG['Heavy Chipped Paint']['layers'] if not spec['name'].startswith('Rust s')])
+bare_id = bare.id
+loss = next(b for b in controls.bindings(ts, bare) if b.control.label == 'Paint Loss')
+assert loss.ok and [member.layer for _, member, _ in loss.members] == ['Flaking yellow paint', 'Old primer'], loss
+layer_by_id(bare_id).master_factor[loss.index] = .5
+centres = [(owner.black + owner.white) / 2 for owner, *_ in loss.members]
+assert abs(centres[0] - .5) < 1e-5 and abs(centres[1] - .53) < 1e-5, centres
+# A mask that is a pattern today was a picture then: the control scales what the folder has.
+pictured = [dict(spec, mask=recipe_mask('NOISE', generated_source={'id': 'abrasion_mask_v2', 'scale': (.85, .85)},
+                                        black=.035, white=.62, projection='TRIPLANAR', triplanar_hardness=8))
+            if spec['name'] == 'Micro scratches' else spec for spec in CATALOG['Clean Brushed Steel']['layers']]
+steel_id = built_by('Clean Brushed Steel', pictured).id
+density = next(b for b in controls.bindings(ts, layer_by_id(steel_id)) if b.control.label == 'Scratch Density')
+mask = density.members[0][0]
+assert density.ok and mask.source == 'FILL' and mask.image, (density.reason, mask.source)
+layer_by_id(steel_id).master_scale[density.index] = 2.
+assert np.allclose(mask.scale, (1.7, 1.7)) and abs(density.value - 2) < 1e-6, tuple(mask.scale)
+# A slider that is a plain field today leaves its place empty: keys and drivers name the others by theirs.
+for name, label in (('Antique Bronze', 'Green Patina'), ('Military Painted Steel', 'Mud')):
+    slider = next(b for b in controls.bindings(ts, layer_by_id(composer.apply(ts, name).id)) if b.control.label == label)
+    assert slider.ok and (slider.field, slider.index) == ('master_factor', 1), (name, label, slider.field, slider.index)
+print('CATALOG_MODULES controls of an earlier version: PASS', flush=True)
 print('CATALOG_MODULES_PASS', flush=True)
 open_painter.unregister()

@@ -53,7 +53,7 @@ def run(context):
     bindings = {b.control.label: b for b in controls.bindings(body, folder)}
     coat = next(item for item in body.layers if item.id == ids["material_layers"]["Blue paint coat"])
     assert bindings["Paint Color"].owner == stack.channel_for(coat, "BASE_COLOR") and bindings["Paint Color"].field == "color"
-    assert bindings["Chip Amount"].owner == coat.masks[0] and coat.masks[0].generator == "CHIPS"
+    assert bindings["Chip Amount"].owner == coat.masks[0] and coat.masks[0].generator == "WORN_EDGES"
     dirt = next(item for item in body.layers if item.id == ids["material_layers"]["Recess dirt"])
     # Dirt Amount is a coverage-gated amount (0.12.2): the mask's generator amount, opacity gated.
     assert bindings["Dirt Amount"].control.mode == "coverage" and bindings["Dirt Amount"].owner == folder
@@ -61,10 +61,11 @@ def run(context):
     scratches = next(item for item in body.layers if item.id == ids["material_layers"]["Scratched exposed steel"])
     assert bindings["Scratch Amount"].owner == scratches and bindings["Scratch Amount"].field == "opacity"
     # Editing the layer moves the control (same property); the control edits the layer.
+    authored = coat.masks[0].amount
     coat.masks[0].amount = .77
     assert abs(bindings["Chip Amount"].value - .77) < 1e-6
-    setattr(bindings["Chip Amount"].owner, bindings["Chip Amount"].field, .29)
-    assert abs(coat.masks[0].amount - .29) < 1e-6
+    setattr(bindings["Chip Amount"].owner, bindings["Chip Amount"].field, authored)
+    assert abs(coat.masks[0].amount - authored) < 1e-6
     # Drawing the material inspector changed nothing.
     assert document.digest(body) == digest
     # An ordinary folder has no master controls; a stamped one keeps them; a renamed target still binds.

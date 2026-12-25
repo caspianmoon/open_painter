@@ -8,7 +8,7 @@ import numpy as np
 
 FIELDS = ("material_mapping_version", "material_period_m", "material_meters_per_unit",
           "material_frame", "material_origin", "material_axis_u", "material_axis_v",
-          "material_image_extent_m", "material_source_id", "material_directional")
+          "material_image_extent_m", "material_source_id", "material_directional", "material_member_offset")
 
 
 def identity(owner):
@@ -30,11 +30,12 @@ def frame_axes(u, v):
     return np.stack((u, v, np.cross(u, v)))
 
 
-def component_frames(positions, triangles):
+def component_frames(positions, triangles, joined=()):
     """Long-axis frames of connected members, without altering any mesh data.
 
     Principal directions describe geometry only; they do not assert semantic
     wood membership. Repeated symmetric members use deterministic axis signs.
+    ``joined`` holds vertex pairs that are one point of the surface (``split_edges``).
     """
     parent = np.arange(len(positions))
     def root(index):
@@ -48,6 +49,10 @@ def component_frames(positions, triangles):
             rb = root(vertex)
             if ra != rb:
                 parent[rb] = ra
+    for a, b in joined:
+        ra, rb = root(a), root(b)
+        if ra != rb:
+            parent[rb] = ra
     groups = {}
     for vertex in np.unique(triangles):
         groups.setdefault(root(vertex), []).append(vertex)
@@ -69,16 +74,31 @@ def component_frames(positions, triangles):
     return [(frames[root(int(tri[0]))]) for tri in triangles]
 
 
+def cuts(first, count):
+    """Where parts number ``first`` and on were sawn from the log: across, along and through it.
+
+    (count, 3), in steps of the offset per part. No part holds the log's heart, on which the
+    grain would mirror, and neighbours come from its two sides. The places follow from a part's
+    number, so moving or bending a model never changes its grain.
+    """
+    number = np.arange(first, first + count, dtype=np.float64)
+    a, b, c = (np.modf(.5 + number * step)[0] for step in (.7548776662466927, .5698402909980532, .6180339887498949))
+    return np.stack((np.where(number % 2, -1, 1) * (1 + a), 8 * b, .25 + .5 * c), axis=1)
+
+
 def raster(ts, n, owner, cache):
+    apart = float(getattr(owner, "material_member_offset", 0)) if owner.material_frame != "WORLD" else 0.
     key = ("material-coordinate-v1", getattr(cache, "geometry_stamp", None), n, owner.material_frame, tuple(owner.material_origin),
-           tuple(owner.material_axis_u), tuple(owner.material_axis_v))
+           tuple(owner.material_axis_u), tuple(owner.material_axis_v), apart)
     if key in cache:
         return cache[key]
+    from ..geometry import split_edges
     from ..geometry.snapshots import targets
     from ..geometry.uv_rasterizer import rasterize, interpolate
     positions = np.zeros((n, n, 3), np.float32)
     normals = np.zeros_like(positions)
     normals[..., 2] = 1
+    members = 0
     with targets(ts) as entries:
         for entry in entries:
             world = entry["positions"]
@@ -86,11 +106,19 @@ def raster(ts, n, owner, cache):
             tri_points = world[triangles]
             tri_normals = entry["world_normals"][entry["tri_loops"]]
             if owner.material_frame == "COMPONENT":
-                frames = component_frames(world, triangles)
+                # A file format cuts a mesh along its hard edges, and a board must not fall apart
+                # into its sides. A surface from before the offset keeps the frames it was made with.
+                frames = component_frames(world, triangles, split_edges.of_triangles(world, triangles) if apart else ())
                 origins = np.asarray([frame[0] for frame in frames])
                 axes = np.asarray([frame[1] for frame in frames])
                 tri_points = np.einsum("tci,tji->tcj", tri_points - origins[:, None, :], axes)
                 tri_normals = np.einsum("tci,tji->tcj", tri_normals, axes)
+                if apart:
+                    # Triangles of one member share one frame object: number them as they appear.
+                    numbers = {}
+                    member = [numbers.setdefault(id(frame), len(numbers)) for frame in frames]
+                    tri_points = tri_points + apart * cuts(members, len(numbers))[member][:, None, :]
+                    members += len(numbers)
             else:
                 if owner.material_frame == "OBJECT":
                     matrix = np.asarray(entry["object"].matrix_world, np.float64)
@@ -103,6 +131,9 @@ def raster(ts, n, owner, cache):
                     origin = np.asarray(owner.material_origin)
                 tri_points = (tri_points - origin) @ axes.T
                 tri_normals = tri_normals @ axes.T
+                if apart:
+                    tri_points = tri_points + apart * cuts(members, 1)
+                    members += 1
             from ..native_bridge.lifecycle import cpu_library
             lib = cpu_library()
             if lib is not None and hasattr(lib, 'op_uv_raster_interpolate'):
@@ -118,8 +149,9 @@ def raster(ts, n, owner, cache):
     return positions, normals
 
 
-def evaluate_points(owner, positions, normals):
-    """Evaluate the declared periodic field at already framed world positions."""
+def evaluate_points(owner, positions, normals, texel=0.0):
+    """Evaluate the declared periodic field at already framed world positions, ``texel`` apart (a
+    number, or one for each of them)."""
     from ..texture_engine.procedurals import evaluate
     multiplier = float(owner.material_meters_per_unit) / max(float(owner.material_period_m), 1e-12)
     coords = np.asarray(positions) * multiplier
@@ -134,7 +166,7 @@ def evaluate_points(owner, positions, normals):
             weft = np.sin(fy * np.pi) ** .45
             return np.where((np.floor(x) + np.floor(y)) % 2 == 0,
                             warp * (.8 + .2 * weft), weft * (.8 + .2 * warp))
-        return evaluate(owner.procedural, u, v, scale=1, seed=owner.procedural_seed)
+        return evaluate(owner.procedural, u, v, scale=1, seed=owner.procedural_seed, texel=texel * multiplier)
     if owner.procedural in {"WOOD_GRAIN", "WOOD_PORES"}:
         # Every frame has an explicit Along axis v, whether supplied by the
         # artist or a connected member. Cylinder coordinates retain that grain
@@ -151,8 +183,11 @@ def evaluate_points(owner, positions, normals):
 
 
 def block(owner, n, low, high, ts, cache):
+    from ..painting.projection import spans
+    from ..texture_engine.procedurals import filtered
     positions, normals = raster(ts, n, owner, cache)
-    return evaluate_points(owner, positions[low:high], normals[low:high])
+    texel = spans(ts, n, cache)[low:high] / n if filtered(owner.procedural) else 0.
+    return evaluate_points(owner, positions[low:high], normals[low:high], texel)
 
 
 def height_amplitude(owner, ts):

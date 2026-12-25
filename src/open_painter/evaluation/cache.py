@@ -617,6 +617,8 @@ def _migrate_angles(project):
     existed enters the scan, and only from ``on_load``. Undo and redo never
     reach a state older than the loaded (already migrated) file, so they skip
     it; a scan there would also fight the memfile step it just restored.
+
+    Formats 3 and 4 follow the same way: export padding, and the cells of Physical sizes.
     """
     from ..properties.mesh_selector import FORMAT_VERSION, degrees_to_radians, migrate_angles
     if project.format_version >= FORMAT_VERSION:
@@ -627,6 +629,13 @@ def _migrate_angles(project):
             # Export gutters arrived with format 3: an older file's exports gain them, and
             # the Export view shows that this was the upgrade's choice, not the artist's.
             ts.export.padding_migrated = True
+        try:
+            from . import physical
+            physical.keep_sizes(ts)
+            # A mesh out of the view cannot be measured: ``physical.sync`` does it once it can.
+            ts.sizes_pending = physical.uses(ts) and physical.density(ts) is None
+        except Exception:
+            logger.warning('The pattern sizes of an older file could not be read', exc_info=True)
         if before >= 2:
             continue
         for layer in ts.layers:
@@ -657,6 +666,7 @@ def _relearn(*, forget_corrections):
     _reset_runtime(forget_corrections=forget_corrections)
     from . import physical
     from ..core.image_manager import adopt_alpha_mode
+    from ..studio import artwork
     for image in bpy.data.images:
         if image.get(OWNER):
             adopt_alpha_mode(image)   # canvases saved before 0.9.7 carried straight alpha
@@ -673,6 +683,7 @@ def _relearn(*, forget_corrections):
                     physical.sync(ts)   # the asset may differ from where the material was authored
                 except Exception:
                     pass
+                artwork.refit(ts)   # an undo moves the resolution without its update callback
 
 
 @persistent

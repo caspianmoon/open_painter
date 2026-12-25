@@ -1,16 +1,18 @@
-"""Aging recipe v2: shared coating failure and separate fine surface relief.
+"""Aging recipes v2 and v3: shared coating failure and separate fine surface relief.
 
-The original recipe remains available for saved folders. Explicit Rebuild opts
-those folders into this version; live edits never silently replace artist work.
+Version 3 chips its coats with Worn Edges, uneven and the same across UV seams, and scratches
+with long hairlines; version 2 drew an even band of cells along every edge and short tapered
+marks. Older recipes remain available for saved folders. Explicit Rebuild opts those folders
+into the latest version; live edits never silently replace artist work.
 """
-from ..smart_materials.catalog import mask
+from ..smart_materials.catalog import chipped, mask, scratched
 from . import document_v1
 
-VERSION = 2
+VERSION = 3
 DRIVEN = (*document_v1.DRIVEN, "mask.seed")
 
 
-def build(state, construction, seed=0):
+def build(state, construction, seed=0, version=VERSION):
     doc = document_v1.build(state, construction, seed)
     o, material = state.outcomes(), construction.substrate
     roles = dict(zip(doc['roles'], doc['layers']))
@@ -37,6 +39,8 @@ def build(state, construction, seed=0):
                     operation=operation, projection='TRIPLANAR', triplanar_hardness=8)
 
     def edge(amount, invert=False):
+        if version > 2:
+            return chipped(amount * .8, 48, seed=seed, invert=invert)
         return mask('CHIPS', amount * .8, 48, seed=seed, invert=invert,
                     noise_strength=.65, contrast=2.4, black=.12, white=.48)
 
@@ -133,8 +137,11 @@ def build(state, construction, seed=0):
         spec['height_value'] = .488
     if 'micro_scratching' in roles:
         spec = roles['micro_scratching']
-        spec['mask'] = mask('NOISE', scale=29, procedural='TAPERED_SCRATCHES', seed=seed + 101,
-                            black=.01, white=.3, projection='TRIPLANAR', triplanar_hardness=8)
+        if version > 2 and material.family != 'TEXTILE':
+            spec['mask'] = dict(scratched(white=.5), seed=seed + 101)
+        else:   # frayed fibres are short
+            spec['mask'] = mask('NOISE', scale=29, procedural='TAPERED_SCRATCHES', seed=seed + 101,
+                                black=.01, white=.3, projection='TRIPLANAR', triplanar_hardness=8)
         spec['mask_effects'] = [growth(min(1., o['micro_scratching'] * 2))]
         if material.family not in {'TEXTILE', 'LEATHER'}:
             spec['height_value'] = .508 if paint else .496
@@ -169,5 +176,14 @@ def build(state, construction, seed=0):
                                   projection='TRIPLANAR', triplanar_hardness=8)]
     salt.update(color=(.65, .63, .57), opacity=o['salt'] * .45, height_value=.516)
     doc['layers'] = [roles[role] for role in doc['roles']]
-    doc['version'] = VERSION
+    if version > 2:
+        # Handling and weather thin the edges the first recipe left to an even band.
+        if material.family == 'METAL':
+            # A film of soil lets the metal through: half covered it would be pale half metal.
+            roles['soil']['channels'] = ('BASE_COLOR', 'ROUGHNESS')
+        for spec in doc['layers']:
+            for settings in (spec.get('mask'), *spec.get('mask_effects', ())):
+                if settings and settings['kind'] == 'EDGE_WEAR':
+                    settings.update(kind='WORN_EDGES', contrast=2, noise_strength=.85)
+    doc['version'] = version
     return doc

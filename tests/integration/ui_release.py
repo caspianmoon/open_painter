@@ -90,7 +90,7 @@ def run(context):
     wide, narrow = Recorder(), Recorder()
     selection.draw_breadcrumb(wide, target)
     selection.draw_breadcrumb(narrow, target, compact=True)
-    assert wide.labels()[-1] == "Chips" and narrow.labels()[-1] == "Chips" and narrow.labels()[0] == "Body"
+    assert wide.labels()[-1] == "Worn Edges" and narrow.labels()[-1] == "Worn Edges" and narrow.labels()[0] == "Body"
     assert len(narrow.labels()) < len(wide.labels()), "a narrow path keeps the set and the item"
     layout = Recorder()
     inspector.draw(layout, context, target, compact=True)

@@ -5,6 +5,7 @@ on a layer, mask or filter is available here without another schema.
 """
 
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -35,6 +36,49 @@ FONT_DIRS = {
     "win32": ("C:/Windows/Fonts", "~/AppData/Local/Microsoft/Windows/Fonts"),
 }.get(sys.platform, ("/usr/share/fonts", "/usr/local/share/fonts", "~/.local/share/fonts"))
 _fonts = None
+
+
+# What starts a path that is not relative: a drive, a home folder or an environment variable.
+# A separator that no word leads into starts one too, and so does Blender's own "//".
+_ROOTED = r"(?:[A-Za-z]:|~|\$\{?\w+\}?|%\w+%)(?=[\\/])"
+_PART = r"[^\\/\s'\"|:()<>]+"  # a part of a path, without spaces
+_LOOSE = r"[^\\/'\"|:()<>\n]{1,80}"  # a part that may hold spaces, as folders often do
+_FILE = r"\.(?:openpaint\w+|[A-Za-z][A-Za-z0-9]{1,5})\b"
+_HOMES = r"(?:Users|home|Volumes|private|Library|Documents|Desktop|Downloads|AppData)"
+PATHS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        # From its start to a file name, spaces included: "/Users/me/My Project/a b.png".
+        rf"(?<![\w.])(?:{_ROOTED})?(?:[\\/]{_LOOSE}){{0,24}}[\\/][^\\/'\"|:()<>\n]{{0,80}}?{_FILE}",
+        # Without a file name it ends at the first space.
+        rf"(?<![\w.])(?:{_ROOTED}(?:[\\/]{_PART})+|(?:[\\/]{_PART}){{2,}})",
+        # A relative path gives itself away by a folder every home has, or by its file name.
+        rf"[^\s'\"|:()<>]*[\\/]{_HOMES}[\\/][^\s'\"|:()<>]*",
+        rf"[^\s'\"|:()<>]+[\\/][^\s'\"|:()<>]*{_FILE}",
+    )
+)
+LINK = re.compile(r"\bhttps?://[^\s'\"<>]+")
+HIDDEN = "(a local file)"
+
+
+def message(error):
+    """What the assistant may read of a failure: the add-on's own sentences, without paths."""
+    text, links = str(error), []
+
+    def keep(match):
+        links.append(match.group())
+        return f"\x00{len(links) - 1}\x00"
+
+    # "procedural/image/scene inputs" is a sentence, and a web address is no local file.
+    text = LINK.sub(keep, text)
+    for pattern in PATHS:
+        text = pattern.sub(HIDDEN, text)
+    # What led into the path goes with it: "file://", a network share's or Blender's "//". So does
+    # what follows a folder with a space in its name: "/Users/me/Library/Application Support/x".
+    text = re.sub(r"(?:file:)?[\\/]+" + re.escape(HIDDEN), HIDDEN, text)
+    text = re.sub(re.escape(HIDDEN) + r"(?: [^\s'\"|:()<>]*[\\/][^\s'\"|:()<>]*)+", HIDDEN, text)
+    text = re.sub(r"\x00(\d+)\x00", lambda match: links[int(match.group(1))], text)
+    return " ".join(text.split())[:600]
 
 
 class ToolError(ValueError):
@@ -219,7 +263,10 @@ def describe(rna):
             elif type(default) is float:
                 default = round(default, 5)
         note = prop.description or prop.name
-        if note.lower() in {prop.identifier, prop.identifier.replace("_", " ")}:
+        # Blender's own text for every ``name`` says nothing about this field.
+        if note.lower() in {prop.identifier, prop.identifier.replace("_", " ")} or (
+            note.startswith("Unique name used in the code")
+        ):
             note = ""
         lines.append(
             f"{prop.identifier}: {kind}"

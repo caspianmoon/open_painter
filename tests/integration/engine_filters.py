@@ -54,6 +54,21 @@ for kind in sorted(filters.KINDS):
             assert np.array_equal(actual[..., 3], values[..., 3]), (kind, 'alpha changed')
             count += 1
     print('FILTER_PASS', kind, errors[kind], flush=True)
+# A pattern that reads places in space drives a warp too, written out where no library runs.
+from unittest.mock import patch
+from open_painter.native_bridge import lifecycle
+effect.kind, effect.radius, effect.noise = 'WARP', 8., 'DRAG_SCRATCHES'
+for label, library in (('library', lifecycle.active_library), ('no library', lambda: None)):
+    with patch.object(lifecycle, 'active_library', library), dev.state():
+        texture = filters.apply(source, effect, n)
+        try:
+            actual = np.array(dev.readback(texture, n)).reshape(n, n, 4)
+        finally:
+            dev.release(texture, n, 'RGBA32F')
+    error = float(np.abs(actual - channel_eval.apply_effect(values, effect)).max())
+    assert error <= 2e-3, (label, error)
+    assert np.abs(actual - values).max() > .01, (label, 'nothing was warped')
+    print('FILTER_PASS', 'WARP by scratches,', label, error, flush=True)
 dev.discard(source)
 print('ENGINE_FILTERS_PASS', count, gpu.platform.backend_type_get(), flush=True)
 # The cube's disconnected UV islands exercise cross-seam padding, crop borders,

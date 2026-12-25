@@ -14,6 +14,7 @@ from ..evaluation.raster_cache import RasterCache
 from ..evaluation.snapshots import capture
 from ..geometry.snapshots import targets
 from ..geometry.uv_rasterizer import rasterize
+from .pbr_review import MIDDLE_METALLIC, findings, where
 
 
 def region(ts, n, bounds):
@@ -75,6 +76,19 @@ def summary(channel, values):
     )
     if channel == "METALLIC":
         result["intermediate"] = fraction((scalar > 0.1) & (scalar < 0.9))
+        result["middle"] = fraction((scalar >= MIDDLE_METALLIC[0]) & (scalar <= MIDDLE_METALLIC[1]))
+    return result
+
+
+def holders(view, n, valid, cache, resources):
+    """The visible top-level layers, bottom to top, each with its mask on the measured texels:
+    the parts a stack divides the surface into. One without a mask covers them all."""
+    result = []
+    for layer in view.layers:
+        if layer.parent_id or not layer.visible:
+            continue
+        mask = np.broadcast_to(evaluate_masks(view, layer, n, 0, n, cache, resources), (n, n))
+        result.append((layer.name, mask[valid]))
     return result
 
 
@@ -105,7 +119,7 @@ def inspect(ts, channels, *, layer_id="", bounds=(0, 0, 1, 1), size=256):
         )
         if not layer.visible:
             result["notes"].append("This layer is already hidden.")
-    originals = {}
+    originals, measured = {}, {}
     for index, view in enumerate(versions):
         resources = RasterCache()
         resources.geometry_stamp = (stamp, n)
@@ -138,6 +152,8 @@ def inspect(ts, channels, *, layer_id="", bounds=(0, 0, 1, 1), size=256):
                 values = np.clip(values, 0, 1)
                 if not index:
                     result["channels"][key] = summary(key, values)
+                    if key in ("BASE_COLOR", "ROUGHNESS", "METALLIC"):
+                        measured[key] = values
                     if layer_id:
                         originals[key] = values
                 else:
@@ -147,6 +163,15 @@ def inspect(ts, channels, *, layer_id="", bounds=(0, 0, 1, 1), size=256):
                         mean_absolute_delta=round(float(diff.mean()), 6),
                         max_delta=round(float(diff.max()), 6),
                     )
+            if not index and measured:
+                # Each finding says which masked layers it lies under, so the next look goes
+                # to that folder instead of to every layer in turn.
+                found = findings(measured)
+                covers = []
+                if any(texels is not None for _, texels in found):
+                    yield "Locating the findings"
+                    covers = holders(view, n, valid, cache, resources)
+                result["checks"] = [sentence + where(texels, covers) for sentence, texels in found]
         finally:
             resources.clear()
     if geometry_key(ts.id_data, ts) != stamp or serial != ts.edit_serial:

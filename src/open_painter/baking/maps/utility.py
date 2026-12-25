@@ -32,6 +32,7 @@ UTILITY_KINDS = (
 )
 
 
+from ...geometry.shared_texels import in_order
 from ...geometry.snapshots import targets as _targets, _triangle_arrays, _unit, _object_key
 from ...geometry.uv_rasterizer import interpolate as _interpolate, rasterize as _rasterize_batched, tiles as _tiles
 
@@ -317,8 +318,9 @@ def _thickness(targets, ts, n, distance_scale):
     sampled = np.zeros((resolution, resolution), dtype=bool)
     epsilon = max(distance_scale * 1e-5, 1e-7)
     ray_count = hit_count = 0
-    # Last surface wins for overlapping UVs, matching the other data maps. Work
-    # backwards so even heavily stacked UVs never exceed resolution² * samples.
+    # Last surface wins for overlapping UVs, matching the other data maps (``in_order`` puts
+    # the sides in sight last). Work backwards so even heavily stacked UVs never exceed
+    # resolution² * samples.
     # Sample directions: the inward normal plus a cone of tilted rays.
     angles = 2 * math.pi * np.arange(samples) / max(1, samples - 1)
     cone = np.stack((np.cos(angles), np.sin(angles)), axis=-1) * 0.18
@@ -393,6 +395,8 @@ def bake_utility(ts, kind):
     with _targets(ts) as targets:
         minimum = np.min([target["minimum"] for target in targets], axis=0)
         maximum = np.max([target["maximum"] for target in targets], axis=0)
+        # Mean curvature keeps the stronger bend of the faces over a texel instead.
+        passes = targets if kind == "MEAN_CURVATURE" else in_order(ts, targets, n)
         if kind == "THICKNESS":
             # Opposing faces may use other material slots. The search distance
             # must include the complete target shell, unlike Position bounds.
@@ -400,9 +404,9 @@ def bake_utility(ts, kind):
             distance_scale = ts.bake.thickness_max_distance or automatic_distance
             if distance_scale <= 1e-10:
                 raise ValueError("Thickness needs non-zero target bounds or a positive maximum distance.")
-            pixels, metadata = _thickness(targets, ts, n, distance_scale)
+            pixels, metadata = _thickness(passes, ts, n, distance_scale)
         else:
-            pixels = _rasterize(targets, ts, kind, n, minimum, maximum, palette, metadata)
+            pixels = _rasterize(passes, ts, kind, n, minimum, maximum, palette, metadata)
     if kind == "SELECTION":
         metadata["selected_faces"] = json.dumps(metadata.get("selected_faces", {}), sort_keys=True)
     canonical = f"{ts.name}_Baked{kind.title().replace('_', '')}"

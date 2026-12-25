@@ -98,7 +98,7 @@ for name in CATALOG:
         if control.field == "amount" and not control.computed:
             spec = next(item for item in CATALOG[name]["layers"] if item["name"] == control.layer)
             kind = composer.masks_for(spec)[control.mask]["kind"]
-            assert kind in {"EDGE_WEAR", "CHIPS", "DUST", "WORLD_NORMAL"}, (name, control.label, kind)
+            assert kind in {"EDGE_WEAR", "WORN_EDGES", "CHIPS", "DUST", "WORLD_NORMAL"}, (name, control.label, kind)
     ts.layers.clear()
     ts.active_layer = -1
     folder_id = composer.apply(ts, name).id
@@ -142,9 +142,12 @@ for name in CATALOG:
             assert abs(layer_owner.opacity - binding.members[0][2]) < 1e-6 and abs(mask_owner.amount - binding.members[1][2]) < 1e-6
             assert np.abs(maps()["BASE_COLOR"] - baseline["BASE_COLOR"]).max() < 1e-5, (name, control.label, "authored restored")
         if control.mode == "levels_center":
-            # At 1 the ramp sits at the bottom of the image range (all lost), its width kept whole.
-            owner = binding.members[0][0]
-            assert owner.black < 0.01 and abs((owner.white - owner.black) - 0.08) < 1e-3, (name, control.label, owner.black, owner.white)
+            # At 1 the ramp sits at the bottom of the field's range (all lost), its width kept whole.
+            (owner, _, (centre, width)), *others = binding.members
+            assert owner.black < 0.01 and abs((owner.white - owner.black) - width) < 1e-3, (name, control.label, owner.black, owner.white)
+            # Whatever moves along reads the same field, or it would leave the places it surrounds.
+            assert {(other.seed, tuple(other.scale), other.noise_scale, other.procedural, other.projection) for other, *_ in others} \
+                <= {(owner.seed, tuple(owner.scale), owner.noise_scale, owner.procedural, owner.projection)}, (name, control.label)
             assert at_high["BASE_COLOR"].mean() != at_low["BASE_COLOR"].mean()
         if control.channel == "ROUGHNESS" and control.field == "value":
             assert at_high["ROUGHNESS"].mean() > at_low["ROUGHNESS"].mean(), (name, control.label)

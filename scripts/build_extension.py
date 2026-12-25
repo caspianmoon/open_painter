@@ -20,7 +20,12 @@ GUIDES = ("user-guide.md", "texture-workflow-v1.md", "anchor-points.md", "asset-
           "material-director.md", "material-modules.md", "mcp.md", "mesh-masks.md", "open-graph.md",
           "open-painter-engine.md", "physical-scale.md", "scene-fields.md", "surface-filters.md",
           "target-renderer.md", "udim-workflow.md", "vector-strokes.md", "surface-paths.md", "workshop.md")
-version = tomllib.loads((root / "blender_manifest.toml").read_text(encoding="utf-8"))["version"]
+manifest = tomllib.loads((root / "blender_manifest.toml").read_text(encoding="utf-8"))
+version = manifest["version"]
+# Blender installs a package with a longer text, but its validation, and so its catalogue, refuses it.
+for text in (manifest["tagline"], *manifest["permissions"].values()):
+    if len(text) > 64 or text.endswith("."):
+        raise SystemExit(f"blender_manifest.toml: at most 64 characters and no full stop: {text}")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, help="Build a candidate without replacing a published archive")
 parser.add_argument("--native-library", type=Path,

@@ -1,6 +1,6 @@
 import bpy
 
-from ..constants import BLEND_ITEMS, CHANNEL_ITEMS
+from ..constants import BLEND_ITEMS, CHANNEL_ITEMS, PATTERN_CELLS
 from ..core.layer_stack import replaying
 from .effect import OP_TextureEffect
 from ..core.layer_store import project_of as _project_of
@@ -174,7 +174,8 @@ class OP_Channel(bpy.types.PropertyGroup):
     anchor_channel: bpy.props.StringProperty(name="Anchor Channel", update=changed,
         description="Channel read from a published layer output or folder composite; empty reads this channel")
     procedural: bpy.props.StringProperty(default='',update=changed)
-    procedural_scale: bpy.props.FloatProperty(name='Scale',default=8,min=.01,max=512,update=numeric)
+    procedural_scale: bpy.props.FloatProperty(name='Scale', default=8, min=.001, soft_min=.01, soft_max=512, max=PATTERN_CELLS,
+        update=numeric, description='Pattern cells across one UV tile, or per scene unit when the projection is triplanar')
     # Physical scale (0.9.5): sizes in metres, resolved to texture units per asset.
     units: bpy.props.EnumProperty(name='Units', default='TEXTURE', update=physical_changed, items=[
         ('TEXTURE', 'Texture', 'Sizes in UV repeats and texels'),
@@ -193,6 +194,10 @@ class OP_Channel(bpy.types.PropertyGroup):
     material_origin: bpy.props.FloatVectorProperty(name="Frame Origin", size=3, update=numeric)
     material_axis_u: bpy.props.FloatVectorProperty(name="Across", size=3, default=(1, 0, 0), update=numeric)
     material_axis_v: bpy.props.FloatVectorProperty(name="Along", size=3, default=(0, 1, 0), update=numeric)
+    material_member_offset: bpy.props.FloatProperty(name="Offset per Part", default=0, min=0, soft_max=1,
+        subtype="DISTANCE", unit="LENGTH", update=numeric,
+        description="Cut every part from its own place in the pattern, about this far from the middle, as boards are "
+        "sawn from a log, so no two show the same grain. 0 centers the same pattern on every part")
     material_directional: bpy.props.BoolProperty(name="Follow Along Axis", default=False, update=numeric,
         description="Project image detail around the declared Along axis, preserving member grain on every side")
     material_height_m: bpy.props.FloatProperty(name="Relief Amplitude (m)", default=.00002, min=0, soft_max=.001, precision=6, update=numeric)

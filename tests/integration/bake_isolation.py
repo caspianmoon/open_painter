@@ -1,4 +1,5 @@
 """Real Cycles projection, AO isolation and exception-safe staging regressions."""
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -221,10 +222,30 @@ preferences = bpy.context.preferences.addons['cycles'].preferences
 device_preferences = (preferences.compute_device_type,
                       tuple((item.id, item.use) for item in preferences.devices))
 scene.cycles.device = 'GPU'
-for policy, expected, fell_back in (('CPU', 'CPU', False),
-                                    ('SCENE', 'GPU' if has_gpu else 'CPU', not has_gpu),
-                                    ('AUTO', 'GPU' if has_gpu else 'CPU', False)):
-    ts.bake.device = policy
+gpu = 'GPU' if has_gpu else 'CPU'
+# Auto sends a part to the GPU only when its bake is long enough to pay for starting one. The
+# plane covers 84 thousand texels: at one sample it is not, at 1024 samples it is on any
+# machine. The scene's own device and CPU are followed whatever the part.
+from open_painter.baking import staging
+for mesh in (low_a.data, low_b.data):
+    assert abs(staging.uv_share(mesh, {0}) - 0.4 * 0.8) < 1e-6, staging.uv_share(mesh, {0})
+    assert staging.uv_share(mesh, {1}) == 0.0
+# A layout that overlaps itself covers the image once however often it is counted: 512 x 512
+# texels at one sample stay under the bar of two threads, and pass it at two samples.
+from types import SimpleNamespace
+stub = SimpleNamespace(device='GPU', shares={low_a: 40.0},
+                       scene=SimpleNamespace(cycles=SimpleNamespace(samples=1, device=None),
+                                             render=SimpleNamespace(threads=2)))
+assert staging.BakeStage.aim(stub, SimpleNamespace(low=low_a), 512) == 'CPU' == stub.scene.cycles.device
+stub.scene.cycles.samples = 2
+assert staging.BakeStage.aim(stub, SimpleNamespace(low=low_a), 512) == 'GPU' == stub.scene.cycles.device
+# A part nobody weighed (CPU, or the scene's own device) keeps the device the settings ask for.
+assert staging.BakeStage.aim(stub, SimpleNamespace(low=low_b), 512) == 'GPU'
+for policy, samples, expected, fell_back in (('CPU', 1024, 'CPU', False),
+                                             ('SCENE', 1, gpu, not has_gpu),
+                                             ('AUTO', 1024, gpu, False),
+                                             ('AUTO', 1, 'CPU', False)):
+    ts.bake.device, ts.bake.samples = policy, samples
     before_device_state = state(scene, tracked)
     before_device_resources = resources()
 
@@ -243,6 +264,21 @@ for policy, expected, fell_back in (('CPU', 'CPU', False),
     assert state(scene, tracked) == before_device_state
     assert resources() == before_device_resources
     assert bool(devices.resolve(scene, policy)[1]) == fell_back
+# Every bake keeps Cycles' working arrays small (a Mac's GPU would otherwise take up to four
+# times the memory for the same map) and leaves the environment as it found it.
+seen = []
+
+
+def observe_growth(**kwargs):
+    seen.append(os.environ.get(devices.METAL_GROWTH))
+    return {'FINISHED'}
+
+
+with patch.dict(os.environ), patch.object(cycles_baker, 'bpy', SimpleNamespace(
+        ops=SimpleNamespace(object=SimpleNamespace(bake=observe_growth)))):
+    os.environ.pop(devices.METAL_GROWTH, None)  # the runner of these tests sets it for them all
+    cycles_baker._run_bake(type='NORMAL')
+    assert seen == ['0'] and devices.METAL_GROWTH not in os.environ, seen
 # A scene device that is already CPU is followed without a fallback note, while
 # Auto still prefers a GPU when one is enabled.
 scene.cycles.device = 'CPU'
@@ -250,7 +286,7 @@ assert devices.resolve(scene, 'SCENE') == ('CPU', None)
 assert devices.resolve(scene, 'AUTO')[0] == ('GPU' if has_gpu else 'CPU')
 assert device_preferences == (preferences.compute_device_type,
                               tuple((item.id, item.use) for item in preferences.devices))
-ts.bake.device = 'CPU'
+ts.bake.device, ts.bake.samples = 'CPU', 8
 
 # Bake geometry follows render modifiers even when the viewport is coarse or a
 # modifier is disabled there. A peaked control grid changes shape under Subsurf,

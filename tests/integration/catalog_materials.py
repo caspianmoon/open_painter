@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import open_painter
+from open_painter.analysis import pbr_review
 from open_painter.core import image_manager as images, layer_stack as stack, texture_set_manager as sets
 from open_painter.evaluation.evaluator import LayerEvaluator
 from open_painter.export.surface_normal import combined as combined_normal
@@ -157,6 +158,11 @@ for name, data in CATALOG.items():
     digest = hashlib.sha256(np.round(values, 5).tobytes()).hexdigest()
     assert digest not in hashes, (name, hashes.get(digest))
     hashes[digest] = name
+    # What an assistant is told after it adds the material: the library follows its own rules for
+    # base color and metallic. (Roughness is left to the asset: a base coat alone may be one gloss.)
+    metallic = images.pixels(evaluator.evaluate_channel(ts.id, "METALLIC"))
+    said = pbr_review.review({"BASE_COLOR": values[..., :3].reshape(-1, 3), "METALLIC": metallic[..., :1].reshape(-1, 1)})
+    assert not said, (name, said)
     heights = images.pixels(evaluator.evaluate_channel(ts.id, "HEIGHT"))
     scalar = heights[..., 0]
     assert np.isfinite(heights).all() and scalar.min() >= 0 and scalar.max() <= 1, name
@@ -190,10 +196,51 @@ for name, spec in composer.EFFECTS.items():
     stack.channel_for(base, "BASE_COLOR").color = (.12, .23, .34, 1)
     effect = composer.apply_effect(ts, name)
     assert len(ts.layers) == 2 and effect.type == "FILL"
-    assert len(effect.masks) == (len(composer.masks_for(spec)) if name == "Damaged Bevel" else 1 if spec.get("mask") else 0)
+    assert len(effect.masks) == len(composer.masks_for(spec)), name
     if "channels" in spec:
-        assert not stack.channel_for(effect, "BASE_COLOR").enabled
-        assert not stack.channel_for(effect, "METALLIC").enabled
+        for kind in ("BASE_COLOR", "ROUGHNESS", "METALLIC"):
+            assert stack.channel_for(effect, kind).enabled == (kind in spec["channels"]), (name, kind)
+
+# Oil, soot, stains and grime are films: the steel under them stays metal. What lies thick does not.
+films = {"Dirt", "Grease", "Water Stains", "Oil", "Soot", "Rust Streaks"}
+for name in (*sorted(films), "Rust"):
+    ts.layers.clear()
+    ts.active_layer = 0
+    steel = stack.add(ts, "FILL", "Steel")
+    stack.channel_for(steel, "BASE_COLOR").color = (.6, .6, .6, 1)
+    stack.channel_for(steel, "METALLIC").value = 1
+    composer.apply_effect(ts, name)
+    evaluator = LayerEvaluator(scene)
+    color = images.pixels(evaluator.evaluate_channel(ts.id, "BASE_COLOR"))[..., :3]
+    metallic = images.pixels(evaluator.evaluate_channel(ts.id, "METALLIC"))[..., 0]
+    assert color.min() < .5, (name, "covers nothing")
+    assert (metallic.min() > .999) == (name in films), (name, float(metallic.min()))
+
+# On an open, even face a stain sits in places: spread evenly it is a camouflage print. Water runs
+# down walls and leaves no streaks on what looks up. And no paint, black included, may come out of
+# it darker or brighter than real ones are.
+occlusion = next(entry.image for entry in ts.baked_maps if entry.kind == "AO")
+shaded = images.pixels(occlusion)
+images.write(occlusion, np.ones_like(shaded))
+rows, columns = np.mgrid[0:512, 0:512] / 512
+away_from_edges, looks_up = np.abs(columns - .5) > .32, (rows > .9) & (rows < .97)
+for name, most in {"Rust": .42, "Water Stains": .42, "Oil": .33, "Rust Streaks": .42, "Soot": .70}.items():
+    for tone in (.0137, .3, .8):
+        ts.layers.clear()
+        ts.active_layer = 0
+        paint = stack.add(ts, "FILL", "Paint")
+        stack.channel_for(paint, "BASE_COLOR").color = (tone, tone, tone, 1)
+        composer.apply_effect(ts, name)
+        evaluator = LayerEvaluator(scene)
+        color = images.pixels(evaluator.evaluate_channel(ts.id, "BASE_COLOR"))[..., :3]
+        metallic = images.pixels(evaluator.evaluate_channel(ts.id, "METALLIC"))[..., :1]
+        changed = np.abs(color - tone).max(-1) > .2 * tone
+        assert changed[away_from_edges].mean() < most, (name, tone, float(changed[away_from_edges].mean()))
+        assert name != "Rust Streaks" or changed[looks_up].mean() < .01, (tone, float(changed[looks_up].mean()))
+        said = pbr_review.review({"BASE_COLOR": color.reshape(-1, 3), "METALLIC": metallic.reshape(-1, 1)})
+        assert not said, (name, tone, said)
+images.write(occlusion, shaded)
+print("CATALOG_FILMS_PASS", flush=True)
 
 ts.layers.clear()
 ts.active_layer = 0

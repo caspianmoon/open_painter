@@ -8,6 +8,7 @@ Map states are only what is known: *Missing*, *Up to date*, *Out of date*, *Baki
 """
 import bpy
 
+from ..constants import EDGE_GENERATORS
 from ..core.project_manager import active_set
 from . import editor
 
@@ -75,7 +76,7 @@ def recommended(ts):
     for layer in ts.layers:
         for mask in layer.masks:
             if mask.source == "GENERATOR":
-                if mask.generator in {"EDGE_WEAR", "CHIPS"} and mask.edge_source == "LIVE":
+                if mask.generator in EDGE_GENERATORS and mask.edge_source == "LIVE":
                     continue
                 kinds.update(REQUIRED_MAPS.get(mask.generator, ()))
             elif mask.source == "BAKED":
@@ -113,6 +114,7 @@ def uses_cycles(settings):
 def draw_actions(layout, context, ts):
     """Bake, progress and a truthful stop; the same row in every section."""
     from ..baking import history
+    from ..baking.jobs import OP_OT_bake_queue
     box = layout.box()
     row = box.row(align=True)
     if running_set(ts):
@@ -121,7 +123,8 @@ def draw_actions(layout, context, ts):
         current = (live.get("current") or "").replace("_", " ").title()
         row.label(text=f"Baking {current}… {done}/{kinds} maps", icon="SORTTIME")
         row.operator("open_painter.bake_stop", text="Stop After This Map", icon="CANCEL")
-        box.label(text="A Cycles map that is baking runs to its end; Esc also stops between maps", icon="INFO")
+        escape = "; Esc also stops between maps" if OP_OT_bake_queue.takes_keys else ""
+        box.label(text="A Cycles map that is baking runs to its end" + escape, icon="INFO")
     else:
         row.operator("open_painter.bake_queue", text="Bake Selected Maps", icon="RENDER_STILL")
         row.operator("open_painter.show_task", text="", icon="LOOP_BACK").task = "PAINTER"

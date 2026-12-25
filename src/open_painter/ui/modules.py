@@ -114,14 +114,15 @@ class OP_OT_module_update(SafeOperator, bpy.types.Operator):
         report, conflicts = [], []
         for instance in [layer.id for layer in targets]:
             layer = next(item for item in ts.layers if item.id == instance)
+            name = layer.name   # the update builds the folder anew: ``layer`` is freed memory after it
             if layer.module_version >= newest and not self.replace:
-                report.append(f"{layer.name} is already v{layer.module_version}")
+                report.append(f"{name} is already v{layer.module_version}")
                 continue
             if catalog:
                 version, found = modules.update_catalog(ts, layer, replace=self.replace)
             else:
                 version, found = modules.update(ts, layer, entry["path"], replace=self.replace)
-            report.append(f"{layer.name} → v{version}")
+            report.append(f"{name} → v{version}")
             conflicts.extend(found)
         _redraw(context, ts)
         message = "; ".join(report)

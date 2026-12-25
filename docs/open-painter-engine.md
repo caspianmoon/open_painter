@@ -68,7 +68,7 @@ program is keyed by the trees compiled into it, so a mask or content unit rebuil
 own, for example when a mask's kind changes, recompiles the consumer that holds it. A Mask
 Graph is never compiled into its consumer: it stays a pass of its own.
 
-**Procedurals.** The procedural catalog (71 sources) and the weathering fields run in the
+**Procedurals.** The procedural catalog (76 sources) and the weathering fields run in the
 programs (`procedural_glsl`): the 32-bit lattice hash is reproduced bit for bit, seeds are
 bound as two exact 16-bit halves (catalog materials use seeds around 1.2·10⁹, beyond float
 precision), and each source follows its NumPy definition operation by operation. Only the

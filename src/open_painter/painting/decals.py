@@ -142,15 +142,10 @@ def coverage(layer, positions, normals):
 
 def sample(prop, layer, n, y0, y1, ts, geometry_cache, cache, image=None):
     """RGBA rows of a DECAL channel: the image sampled through the decal, alpha = coverage × image alpha."""
-    from ..painting.projection import geometry
-    from .projection import tangents
+    from .projection import rastered, tangents
     from ..evaluation.channel_eval import sample_uv
     from ..evaluation.image_snapshots import read
-    if 'geometry' in geometry_cache:
-        positions, normals = geometry_cache['geometry']
-    else:
-        positions, normals = geometry(ts, n)
-        geometry_cache['geometry'] = (positions, normals)
+    positions, normals = rastered(ts, n, geometry_cache)
     obj = resolve(layer)
     image = image if image is not None else prop.image
     if (obj is None and not getattr(layer, 'decal_inline', False)) or not image:

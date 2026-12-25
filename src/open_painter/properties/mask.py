@@ -3,7 +3,28 @@ from ..aging.model import OUTCOMES
 from .effect import OP_TextureEffect
 from .influencer import OP_Influencer
 from .mesh_selector import OP_MeshSelector
-from ..constants import CHANNEL_ITEMS
+from ..constants import CHANNEL_ITEMS, PATTERN_CELLS
+
+
+# The number is what a file stores, so an entry keeps it wherever the menu lists it.
+GENERATOR_ITEMS = [(name, name.replace("_", " ").title() if label is None else label, about, "NONE", number)
+                   for number, name, label, about in (
+    (24, "WORN_EDGES", None, "Chipped, uneven wear that leaves parts of an edge alone and continues "
+                             "around UV seams. Requires Curvature"),
+    (0, "EDGE_WEAR", None, "An even line along every edge. Requires Curvature"),
+    (5, "CHIPS", None, "The even edge line broken into cells. Requires Curvature"),
+    (1, "DIRT", None, "Requires AO and Curvature"),
+    (2, "DUST", "Top Dust", "Requires baked World Normal"),
+    *((number, name, None, "Texture generator") for number, name in ((3, "CAVITY_DIRT"), (4, "RUST"))),
+    (6, "SCRATCHES", None, "Short straight strokes of one width. The Fine Scratches pattern looks like handling"),
+    *((number, name, None, "Texture generator") for number, name in enumerate((
+        "DRIPS", "RUNOFF", "NOISE", "WORLD_NORMAL", "POSITION", "THICKNESS", "OBJECT_NORMAL", "MATERIAL_ID",
+        "OBJECT_ID", "UV_ISLAND", "UV_BORDER", "CURVATURE", "AO"), 7)),
+    (20, "RELIEF_WEAR", None, "Exposed edges of anchored height and normals"),
+    (21, "RELIEF_CAVITY", None, "Recesses in anchored height and normals"),
+    (22, "RELIEF_AO", "Relief Occlusion", "Local obscurance from anchored relief"),
+    (23, "AGE", "Material Aging", "Drive coverage from a simulated aging outcome"),
+)]
 
 
 def changed(self, context):
@@ -185,18 +206,7 @@ class OP_Mask(bpy.types.PropertyGroup):
         items=[(x, x.replace("_", " ").title(), "") for x in ("AO", "CURVATURE", "NORMAL", "POSITION", "WORLD_NORMAL", "OBJECT_NORMAL", "THICKNESS", "MATERIAL_ID", "OBJECT_ID", "UV_ISLAND", "UV_BORDER", "MEAN_CURVATURE", "SELECTION", "BEVEL_NORMAL", "BEVEL_MASK")],
         update=changed,
     )
-    generator: bpy.props.EnumProperty(
-        items=[
-            ("EDGE_WEAR", "Edge Wear", "Requires Curvature"),
-            ("DIRT", "Dirt", "Requires AO and Curvature"),
-            ("DUST", "Top Dust", "Requires baked World Normal"),
-        ] + [(x,x.replace("_"," ").title(),"Texture generator") for x in ("CAVITY_DIRT","RUST","CHIPS","SCRATCHES","DRIPS","RUNOFF","NOISE","WORLD_NORMAL","POSITION","THICKNESS","OBJECT_NORMAL","MATERIAL_ID","OBJECT_ID","UV_ISLAND","UV_BORDER","CURVATURE","AO")
-        ] + [("RELIEF_WEAR", "Relief Wear", "Exposed edges of anchored height and normals"),
-             ("RELIEF_CAVITY", "Relief Cavity", "Recesses in anchored height and normals"),
-             ("RELIEF_AO", "Relief Occlusion", "Local obscurance from anchored relief"),
-             ("AGE", "Material Aging", "Drive coverage from a simulated aging outcome")],
-        update=_age_changed,
-    )
+    generator: bpy.props.EnumProperty(items=GENERATOR_ITEMS, default="EDGE_WEAR", update=_age_changed)
     age_signal: bpy.props.EnumProperty(name="Aging Outcome", default="corrosion", update=_age_changed,
         items=[(name, name.replace("_", " ").title(), "") for name in OUTCOMES])
     age_value: bpy.props.FloatProperty(name="Last Outcome", default=0, min=0, max=1, update=numeric,
@@ -218,9 +228,14 @@ class OP_Mask(bpy.types.PropertyGroup):
                ("LIVE", "Live Geometry", "Convexity and creases measured on the evaluated mesh: "
                                          "bevel an edge and the wear follows, no rebake")],
     )
-    invert: bpy.props.BoolProperty(name="Invert", update=numeric)
-    black: bpy.props.FloatProperty(name="Black Level", min=0, max=1, update=numeric)
-    white: bpy.props.FloatProperty(name="White Level", default=1, min=0, max=1, update=numeric)
+    invert: bpy.props.BoolProperty(
+        name="Invert", update=numeric,
+        description="Swap covered and uncovered. This comes after the black and white levels",
+    )
+    black: bpy.props.FloatProperty(name="Black Level", min=0, max=1, update=numeric,
+                                   description="Values up to this one become 0")
+    white: bpy.props.FloatProperty(name="White Level", default=1, min=0, max=1, update=numeric,
+                                   description="Values from this one on become 1")
     strength: bpy.props.FloatProperty(name="Strength", default=1, min=0, max=1, update=numeric)
     amount: bpy.props.FloatProperty(name="Amount", default=0.5, min=0, max=1, update=numeric)
     contrast: bpy.props.FloatProperty(name="Contrast", default=2, min=0.01, max=20, update=numeric)
@@ -234,7 +249,8 @@ class OP_Mask(bpy.types.PropertyGroup):
                     "0 thin, 1 normal, 2 wide, 3 extreme",
     )
     noise_scale: bpy.props.FloatProperty(
-        name="Noise Scale", default=12, min=1, max=512, update=numeric
+        name="Noise Scale", default=12, min=.001, soft_min=1, soft_max=512, max=PATTERN_CELLS, update=numeric,
+        description="Pattern cells across one UV tile, or per scene unit when a procedural is triplanar",
     )
     # Physical scale (0.9.5): sizes in metres, resolved to texture units per asset.
     units: bpy.props.EnumProperty(name='Units', default='TEXTURE', update=physical_changed, items=[

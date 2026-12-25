@@ -185,7 +185,7 @@ SAMPLE_PIXELS = r'''
 void main() { op_out0 = texelFetch(op_source, ivec2(gl_FragCoord.xy) * op_step, 0); }
 '''
 GEOMETRY = frozenset({'position', 'normal', 'tangent', 'bitangent'})
-NEUTRAL_SURFACE = {'position': (0.0, 0.0, 0.0, 1.0), 'normal': (0.0, 0.0, 1.0, 1.0),
+NEUTRAL_SURFACE = {'position': (0.0, 0.0, 0.0, 0.0), 'normal': (0.0, 0.0, 1.0, 1.0),
                    'tangent': (1.0, 0.0, 0.0, 1.0), 'bitangent': (0.0, 1.0, 0.0, 1.0)}
 
 
@@ -2012,18 +2012,20 @@ class Engine:
         ts = self.ts()
         try:
             if kind in {'position', 'normal'}:
-                positions, normals = geometry(ts, n)
-                pairs = (('position', positions), ('normal', normals))
+                # A texel's own size travels with its place: what reads the one reads the other.
+                beside = np.zeros((n, n), np.float32)
+                positions, normals = geometry(ts, n, span=beside)
+                pairs = (('position', positions, beside), ('normal', normals, 1.))
             else:
-                pairs = tuple(zip(('tangent', 'bitangent'), tangents(ts, n)))
+                pairs = tuple(zip(('tangent', 'bitangent'), tangents(ts, n), (1., 1.)))
         except ValueError:
             # No valid assigned mesh (a set between assignments): a neutral surface keeps
             # every other layer showing, as the material did; export reports the mesh.
             self.geometry[kind] = self._constant(n, NEUTRAL_SURFACE[kind])
             return self.geometry[kind]
-        for name, values in pairs:
-            rgba = np.ones((n, n, 4), np.float32)
-            rgba[..., :3] = values
+        for name, values, beside in pairs:
+            rgba = np.empty((n, n, 4), np.float32)
+            rgba[..., :3], rgba[..., 3] = values, beside
             self.geometry[name] = device().upload(rgba)
         return self.geometry[kind]
 
