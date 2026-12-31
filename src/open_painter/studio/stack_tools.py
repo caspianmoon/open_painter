@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 
 from ..authoring import assets, commands, document, schema, transactions
+from ..core import image_alpha
 from ..evaluation.anchors import CONSUMER_FIELDS, GROUP_SUFFIX, OUTPUT_SUFFIX
 from ..painting import surface_path
 from ..painting.surface_path import surface
@@ -1368,6 +1369,12 @@ def edit_stack(session, context, args):
                     getattr(edit, op["op"])(op)
                 except (ToolError, schema.AuthoringError, ValueError) as error:
                     raise describe_error(error, index, raw["op"]) from None
+            see_through = image_alpha.settle(ts, edit.before, edit.after)
+            if see_through:
+                edit.notes.append(
+                    f"{', '.join(see_through)}: the image is see-through on this model, so its alpha now "
+                    "sets Opacity (image_alpha OPACITY). Use COVERAGE to show the layers below instead."
+                )
             session.made |= edit.made
             try:
                 changes = commit(session, ts, edit.before, edit.after, args["summary"])

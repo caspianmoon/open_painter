@@ -55,8 +55,24 @@ PRESETS = {"BLENDER": blender, "UNREAL": unreal, "UNITY": unity, "GODOT": godot,
 EMISSIVE = {"UNREAL": ("Emissive", "EMISSION"), "UNITY": ("Emission", "EMISSION")}
 
 
+# The presets whose color map has no opacity of its own. Its alpha carries it for a set that is
+# see-through somewhere, and stays solid for every other set.
+COLOR_ALPHA = {"UNREAL", "UNITY"}
+
+
 def emits(ts):
     """Whether a layer that the stack shows writes emission."""
+    return _written(ts, "EMISSION")
+
+
+def sees_through(ts):
+    """Whether a layer that the stack shows makes the surface see-through."""
+    return _written(ts, "OPACITY", lambda layer, prop: (
+        bool(prop.image or layer.stroke_key) if layer.type == "PAINT" else
+        bool(prop.value < 1 or prop.image or prop.detail_image or prop.procedural or prop.anchor or len(prop.effects))))
+
+
+def _written(ts, channel, counts=lambda layer, prop: True):
     by_id = {layer.id: layer for layer in ts.layers}
 
     def shown(layer):
@@ -69,7 +85,7 @@ def emits(ts):
         return True
 
     return any(
-        prop.channel == "EMISSION" and prop.enabled and shown(layer)
+        prop.channel == channel and prop.enabled and shown(layer) and counts(layer, prop)
         for layer in ts.layers if layer.type != "FOLDER"
         for prop in layer.channels
     )
@@ -80,6 +96,8 @@ def definitions(preset, settings, ts=None):
     if preset == "CUSTOM":
         return custom.outputs(settings)
     found = list(PRESETS[preset].outputs())
+    if preset in COLOR_ALPHA and ts is not None and sees_through(ts):
+        found = [(label, "BASE_COLOR_OPACITY" if value == "BASE_COLOR" else value) for label, value in found]
     if preset in EMISSIVE and ts is not None and emits(ts):
         found.append(EMISSIVE[preset])
     return found

@@ -62,9 +62,11 @@ class OP_OT_export_target(SafeOperator, bpy.types.Operator):
                     for destination, source in zip(result.destinations, result.staged):
                         transaction.add(destination, source)
                     if target.key != "CUSTOM":
-                        labels = [label for label, _ in _definitions(settings, ts)]
+                        maps = _definitions(settings, ts)
+                        labels = [label for label, _ in maps]
+                        alpha = {label for label, value in maps if value == "BASE_COLOR_OPACITY"}
                         staged = Path(staging) / f"{index:03d}_manifest.json"
-                        staged.write_text(json.dumps(manifest(target, ts, list(zip(labels, result.destinations))), indent=2))
+                        staged.write_text(json.dumps(manifest(target, ts, list(zip(labels, result.destinations)), alpha), indent=2))
                         transaction.add(directory / f"{safe_name(ts.name)}_manifest.json", staged)
                     objects.update(ref.object for ref in ts.assignments if ref.object)
                 if project.export_mesh and target.mesh_format and objects:

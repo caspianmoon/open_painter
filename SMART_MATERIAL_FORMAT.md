@@ -30,6 +30,10 @@ Channels use stable IDs: BASE_COLOR, ROUGHNESS, METALLIC, NORMAL, HEIGHT, AO, EM
 Export uses lossless 32-bit float EXR. Assets are bundled separately, never base64 JSON. Imported
 assets become independently owned, packed Blender images.
 
+`image_alpha` says what the alpha of `image` means: `COVERAGE` (the layers below show through, the
+default), `OPACITY` (the color counts as stored; the OPACITY channel reads the alpha), `IGNORE`, or
+`VALUE` (the channel's value is the alpha). It is written only when it is not `COVERAGE`.
+
 Channels may additionally contain `detail_image`, using the same asset-reference
 shape. This scalar source modulates editable color/value with `procedural_detail`
 and height with `procedural_height`; it replaces procedural detail while present.

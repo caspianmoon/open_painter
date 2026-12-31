@@ -260,6 +260,8 @@ class OP_PT_layers(bpy.types.Panel):
             if layer.type == "FILL" and channel.enabled:
                 layout.template_ID(channel, "image", open="image.open")
                 if channel.image:
+                    from . import transparency
+                    transparency.draw(layout, channel)
                     layout.prop(channel, "projection")
                     layout.prop(channel, "filtering")
                     layout.prop(channel, "tiling")

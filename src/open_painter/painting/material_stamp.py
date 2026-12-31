@@ -120,6 +120,6 @@ def decal(ts,name,image,offset=(0,0),scale=(1,1),rotation=0):
     layer=stack.add(ts,'FILL',name)
     for prop in layer.channels: prop.enabled=prop.channel=='BASE_COLOR'
     prop=stack.channel_for(layer,'BASE_COLOR')
-    prop.image=image; prop.tiling='NONE'; prop.offset=offset; prop.scale=scale; prop.rotation=rotation
+    prop.tiling='NONE'; prop.offset=offset; prop.scale=scale; prop.rotation=rotation; prop.image=image
     stack.invalidate(ts)
     return layer

@@ -88,6 +88,9 @@ remains available for reference regressions; it is no longer the default edit pa
 small broadcast arrays until a raster source requires full pixels. Raster operations use 16-row
 tiles. Blend math is independent of Blender. RGB values are linear; sRGB image inputs are decoded.
 Scalar channels use the red component. Paint images allocate lazily and use alpha for coverage.
+The alpha of a fill's image is coverage too, unless the channel's `image_alpha` gives it another
+use (`core/image_alpha.py`): the surface's opacity, a channel's value, or none. Every evaluator
+reads that one setting; picking an image, or an assistant's edit, decides it.
 Normal results are normalized in signed vector space. Isolated folders use premultiplied
 source-over composition with explicit backdrop coverage: blending only interacts where lower
 content exists. Passthrough folders evaluate children against the current parent RGB and coverage,

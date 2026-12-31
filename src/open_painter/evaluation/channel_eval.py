@@ -532,7 +532,9 @@ def _image_source(image, prop, kind, n, y0, y1, cache, ts, geometry_cache):
                 rgba[..., :3][rgba[..., 3] <= 1e-8] = 0
             return rgba
         if kind == "FILL":
-            return _sample_fill(cache[key], prop, n, y0, y1, ts, geometry_cache)
+            from ..core.image_alpha import sampled
+            return sampled(prop, _sample_fill(cache[key], prop, n, y0, y1, ts, geometry_cache),
+                           lambda: _sample_fill(np.ones((1, 1, 1), np.float32), prop, n, y0, y1, ts, geometry_cache))
         u, v = np.meshgrid(
             (np.arange(n, dtype=np.float32) + 0.5) / n,
             (np.arange(y0, y1, dtype=np.float32) + 0.5) / n,

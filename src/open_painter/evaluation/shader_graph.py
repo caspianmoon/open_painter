@@ -27,6 +27,7 @@ import bpy
 import numpy as np
 
 from ..constants import CHANNELS, DEFAULTS, OWNER
+from ..core import image_alpha
 from ..core.layer_stack import channel_for
 from .shader_math import Math, Signal, blend, is_socket, luminance, normal_combine, srgb_encode
 from .shader_effects import apply_effect, is_pointwise, UnsupportedEffect
@@ -65,7 +66,9 @@ def _prop_signature(prop, count=None):
     # enabled and blend_mode belong to the channel unit that consumes this content.
     return (getattr(prop, "material_mapping_version", 0), prop.channel, bool(prop.image), bool(prop.detail_image), prop.procedural,
             prop.projection, prop.filtering, prop.tiling, prop.anchor, getattr(prop, 'anchor_channel', ''),
-            _effects_signature(effects))
+            _effects_signature(effects),
+            # Coverage adds nothing, so the shader units a file was saved with stay valid.
+            *([image_alpha.role(prop)] if prop.image and image_alpha.role(prop) != image_alpha.COVERAGE else []))
 
 
 def _mask_signature(m):
@@ -1177,7 +1180,7 @@ class Graph(Math):
                             self.math('ADD', self.math('ADD', v, center), self.param(owner, 'offset', 1)), 0)
 
     def image(self, image, coordinate=None, filtering='BILINEAR', tiling='REPEAT', getter=None, owner=None,
-              attribute='image'):
+              attribute='image', alpha=image_alpha.COVERAGE):
         if image is None:
             raise ValueError('A shader source image is missing')
         node = self.node('ShaderNodeTexImage')
@@ -1194,6 +1197,12 @@ class Graph(Math):
             if self.unit is not None:
                 self.unit.image_bindings.append(entry)
         result = Signal(node.outputs['Color'], node.outputs['Alpha'])
+        if alpha == image_alpha.VALUE:
+            result = Signal(self.combine(result.alpha, result.alpha, result.alpha), 1.0)
+        elif alpha != image_alpha.COVERAGE:
+            # An image node whose alpha nothing reads multiplies its color by it: keep the
+            # alpha in use, as a constant 1.
+            result = Signal(result.color, self.math('MAXIMUM', result.alpha, 1.0))
         if tiling == 'NONE':
             coverage = self._coverage(coord)
             result = Signal(self.vec('SCALE', result.color, coverage),
@@ -1874,7 +1883,8 @@ class Graph(Math):
             elif prop.image:
                 value = (self.image(prop.image, getter=lambda: prop.image, owner=prop) if layer.type == 'PAINT'
                     else self.projected(prop, lambda uv: self.image(prop.image, uv, prop.filtering, prop.tiling,
-                                                                  getter=lambda: prop.image, owner=prop)))
+                                                                  getter=lambda: prop.image, owner=prop,
+                                                                  alpha=image_alpha.role(prop))))
                 if layer.type == 'PAINT' and prop.image.is_float:
                     # Native float paint canvases contain premultiplied pixels;
                     # the compositor's source-over inputs are straight color.

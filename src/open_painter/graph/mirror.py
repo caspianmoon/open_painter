@@ -944,6 +944,8 @@ def draw_node(node, context, layout):
             # Any image attaches to any channel here, exactly like the panel's
             # Texture picker: the shader reads channel.image, so no link is needed.
             layout.template_ID(prop, 'image', open='image.open')
+            from ..ui import transparency
+            transparency.draw(layout, prop)
         textured = [channels.get(channel_id) for channel_id in CHANNELS]
         textured = [prop for prop in textured
                     if prop is not None and prop.enabled

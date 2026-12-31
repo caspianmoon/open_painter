@@ -70,6 +70,17 @@ opacity for the display channel sit in the row above the list (every row shows t
 keeps the layer-wide setting. Blender draws the controls, handles numeric editing and scrolling,
 and applies its current theme and interface scale.
 
+When a fill's color image has see-through parts, **Image Transparency** under it says what they mean:
+
+- **See-Through Surface**: glasses, lashes, leaves. The color stays as stored, and the alpha becomes
+  the layer's Opacity.
+- **Show Layers Below**: stickers and decals. The layers below show through.
+- **Ignore**: the color is used as stored everywhere, and the alpha is not used.
+
+Picking an image chooses for you. It is a see-through surface when the parts on your model's UVs are
+see-through and no colored layer lies below it. An empty background around the UV islands doesn't
+count. Layers in files from before this setting keep **Show Layers Below** until you change it.
+
 Brush Properties exposes color or scalar value, size, strength, spacing, erase and alpha controls.
 Scroll the Inspector to reach all controls. **Import Alpha** loads a grayscale image and packs
 it into the blend. Alpha thumbnails show the imported image; **Clear Alpha** removes the brush mask.
@@ -96,6 +107,10 @@ to view mode so it cannot paint into the evaluated output. Export and save flush
 | Unreal Engine 5 | BaseColor, DirectX Normal (green inverted), ORM: R=AO, G=Roughness, B=Metallic; Emissive when a visible layer emits |
 | Unity Standard Metallic | BaseColor, OpenGL Normal, MetallicSmoothness: R=Metallic, G=B=0, A=1−Roughness; separate Occlusion; Emission when a visible layer emits |
 | Custom | One RGBA image; assign scalar channels, smoothness, zero or one independently |
+
+In the Unreal and Unity presets, the alpha of BaseColor holds the opacity when a visible layer makes
+the set see-through; otherwise it is solid. Set the engine's material to a transparent, masked or
+cutout mode to use it.
 
 BaseColor and Emission are encoded as sRGB; other maps contain linear data. PNG/TIFF support 8 or 16 bits.
 Export resolution overrides resample the evaluated textures over the texels the geometry covers.

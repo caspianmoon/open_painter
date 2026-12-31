@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+- **See-through textures keep their colors.** A color texture with see-through parts, such as
+  glasses, lashes or leaves, was mixed with the gray base and exported opaque and in the wrong
+  color. Picked as a fill's Base Color, it now keeps the color as stored, and its alpha drives
+  the layer's Opacity. **Image Transparency**, under the image, changes this: **See-Through
+  Surface**, **Show Layers Below** or **Ignore**. A solid texture with an empty background around
+  its islands stays solid, and an image over another colored layer still shows that layer, as a
+  sticker does. Assistants get the same when they set the image.
+- **Opacity in Unity and Unreal exports.** When a set is see-through somewhere, the alpha of
+  its BaseColor map holds the opacity, and the manifest says so. Other sets export as before.
+- Files saved earlier look and export as they did: pick **See-Through Surface** on a layer, or
+  pick its image again.
+
 ## 0.20.0 — AI-first texturing
 
 - **Connect an AI Assistant.** The Assistant tab opens with this new panel: choose what the

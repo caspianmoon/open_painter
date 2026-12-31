@@ -146,6 +146,8 @@ class OP_OT_dock_popup(SafeOperator, bpy.types.Operator):
                     )
                     box.template_ID(channel, "image", open="image.open")
                     if channel.image:
+                        from .. import transparency
+                        transparency.draw(box, channel)
                         for key in (
                             "projection",
                             "filtering",

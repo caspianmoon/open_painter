@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from ..core import image_alpha
 from ..core.layer_stack import channel_for
 from ..constants import DEFAULTS, OWNER
 from . import metrics, material_space
@@ -141,7 +142,7 @@ class Builder:
                 getattr(prop, 'detail_image_name', '') if not getattr(prop, 'detail_image', None) else '',
                 prop.procedural, prop.procedural_scale, prop.procedural_seed,
                 prop.procedural_detail, prop.procedural_height, prop.projection,
-                prop.filtering, prop.tiling, tuple(prop.scale), prop.rotation,
+                prop.filtering, prop.tiling, image_alpha.role(prop), tuple(prop.scale), prop.rotation,
                 tuple(prop.offset), prop.triplanar_hardness,
                 tuple(_effect_signature(effect) for effect in _effects(prop)),
                 # Surface-space effects pad each island from the set's seam map.
