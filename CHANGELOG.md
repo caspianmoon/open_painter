@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.20.1 — See-through textures
 
 - **See-through textures keep their colors.** A color texture with see-through parts, such as
   glasses, lashes or leaves, was mixed with the gray base and exported opaque and in the wrong

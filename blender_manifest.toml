@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "open_painter"
-version = "0.20.0"
+version = "0.20.1"
 name = "Open Painter"
 tagline = "Texture models with an AI assistant: layers, bakes, PBR export"
 maintainer = "Open Painter contributors"
