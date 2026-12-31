@@ -228,6 +228,29 @@ with TemporaryDirectory(prefix='op-see-through-') as folder:
     assert published(sides, 'OPACITY').shape[:2] == (512, 512)
     passed('triplanar')
 
+    # The choice stands under the image wherever it means something, and nowhere else.
+    from open_painter.ui import transparency
+    from ui_layout_recorder import Recorder
+
+    def buttons(prop):
+        layout = Recorder()
+        transparency.draw(layout, prop)
+        return [data['value'] for kind, data in layout.items if kind == 'prop_enum']
+    drawn = texture_set('Drawn')
+    layer = stack.add(drawn, 'FILL')
+    base, opacity = pair(layer)
+    assert buttons(base) == []
+    base.image = see_through
+    base, opacity = pair(drawn.layers[-1])
+    assert buttons(base) == [COVERAGE, OPACITY, IGNORE] and buttons(opacity) == [COVERAGE, VALUE]
+    assert buttons(stack.channel_for(drawn.layers[-1], 'ROUGHNESS')) == []
+    base.projection = 'DECAL'
+    assert buttons(base) == []
+    base.projection = 'UV'
+    base.image = picture(folder, 'no-alpha.png', 1., rgb=False)
+    assert buttons(base) == []
+    passed('buttons')
+
     # The live engine shows what the export writes.
     from engine_parity import compare, ready
     from open_painter.core import material_manager
