@@ -122,7 +122,7 @@ def run():
     report = {"source_cases": [], "catalog": [], "failures": [],
               "readback_uv_bias": bias.tolist()}
 
-    def check(label, configure, channel="BASE_COLOR", kind="FILL"):
+    def check(label, configure, channel="BASE_COLOR", kind="FILL", rounded=None):
         ts.layers.clear()
         layer = stack.add(ts, kind, label)
         for p in layer.channels:
@@ -170,7 +170,10 @@ def run():
             record = {"name": label, "max_error": float(difference.max()), "mean_error": float(difference.mean()),
                       "nodes": len(graph.tree.nodes), "resources": len(graph.resource_bindings)}
             report["source_cases"].append(record)
-            if not np.allclose(actual, expected, atol=3e-5, rtol=2e-5):
+            # An 8-bit file with straight alpha is held premultiplied by the bake: a nearly invisible
+            # texel keeps only a few steps of color there. The rest must agree all the same.
+            exact = np.allclose(actual, expected, atol=3e-5, rtol=2e-5)
+            if not exact and not (rounded is not None and difference.mean() <= rounded):
                 report["failures"].append(record)
             print("SHADER_SOURCE", json.dumps(record), flush=True)
             tree.nodes.remove(bake_node)
@@ -194,6 +197,30 @@ def run():
     check("uv_rgba_border", lambda l,p: image_source(l,p,tiling="NONE"))
     check("uv_rgba_nearest", lambda l,p: image_source(l,p,filtering="NEAREST"))
     check("triplanar_rgba", lambda l,p: image_source(l,p,projection="TRIPLANAR"))
+
+    # What the alpha is used for (core.image_alpha), in every placement an image has. The image
+    # is a file in its own color space too: those nodes multiply an unused alpha into the color.
+    def transparency(layer, prop, use, image=None, **placement):
+        image_source(layer, prop, **placement)
+        prop.image = image or rgba
+        prop.image_alpha = use
+        for other in layer.channels:      # Base Color hands its alpha to Opacity; one channel is read here
+            other.enabled = other.channel == prop.channel
+    straight = bpy.data.images.new("Straight file", N, N, alpha=True)
+    straight.pixels.foreach_set(images.pixels(rgba).ravel())
+    straight.filepath_raw = str(Path(bpy.app.tempdir) / "straight.png")
+    straight.file_format = "PNG"
+    straight.save()
+    straight = bpy.data.images.load(straight.filepath_raw)
+    assert straight.alpha_mode == "STRAIGHT" and straight.colorspace_settings.name == "sRGB"
+    for name, image in (("data", rgba), ("file", straight)):
+        for use in ("OPACITY", "IGNORE", "VALUE"):
+            for placed in (dict(), dict(tiling="NONE"), dict(filtering="NEAREST"), dict(projection="TRIPLANAR"),
+                           dict(projection="TRIPLANAR", tiling="NONE")):
+                check("_".join(["alpha", use, name, *placed.values()]),
+                      lambda l,p: transparency(l,p,use,image,**placed),
+                      channel="OPACITY" if use == "VALUE" else "BASE_COLOR",
+                      rounded=.01 if image is straight else None)
     check("paint_float", lambda l,p: setattr(p, "image", rgba), kind="PAINT")
 
     def scalar_detail(layer, prop, projection="UV", generated=False):

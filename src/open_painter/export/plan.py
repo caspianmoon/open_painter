@@ -295,7 +295,8 @@ def execute(context, plan, *, overwrite=False):
             if item.manifest is not None:
                 labels = [output.label for output in item.outputs]
                 staged_manifest = Path(staging.name) / f"{len(generated):03d}-{item.manifest.name}"
-                staged_manifest.write_text(json.dumps(target_registry.manifest(target, ts, list(zip(labels, result.destinations))), indent=2))
+                alpha = {output.label for output in item.outputs if output.definition == "BASE_COLOR_OPACITY"}
+                staged_manifest.write_text(json.dumps(target_registry.manifest(target, ts, list(zip(labels, result.destinations)), alpha), indent=2))
                 transaction.add(item.manifest, staged_manifest)
         if plan.mesh is not None:
             from ..ui.target_panel import _export_mesh

@@ -197,6 +197,13 @@ def snapshot(source) -> dict:
 
 
 def restore(data: dict, target) -> None:
+    """Write a snapshot back as it was taken: no value it sets decides another."""
+    from .image_alpha import exact
+    with exact():
+        _restore(data, target)
+
+
+def _restore(data, target):
     kind = target.bl_rna.identifier
     if kind == "OP_MeshSelector":
         # A snapshot taken before angles became radians (a file the migration
@@ -214,9 +221,9 @@ def restore(data: dict, target) -> None:
                 # (cache_mode creates the cache rows); the snapshot wins.
                 collection.clear()
             for item in value:
-                restore(item, collection.add())
+                _restore(item, collection.add())
         elif prop.type == "POINTER" and isinstance(value, dict):
-            restore(value, getattr(target, key))
+            _restore(value, getattr(target, key))
         else:
             setattr(target, key, value)
 

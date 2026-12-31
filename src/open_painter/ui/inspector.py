@@ -249,6 +249,8 @@ def draw_channel_content(layout, context, ts, layer, channel):
     is_color = channel.channel in COLOR_CHANNELS
     body.prop(channel, "color" if is_color else "value", text="Color" if is_color else "Value")
     body.template_ID(channel, "image", open="image.open")
+    from . import transparency
+    transparency.draw(body, channel)
     body.label(text="Surface Detail", icon="TEXTURE")
     body.template_ID(channel, "detail_image", open="image.open")
     row = body.row(align=True)

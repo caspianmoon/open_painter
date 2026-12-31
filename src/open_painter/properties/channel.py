@@ -1,6 +1,7 @@
 import bpy
 
 from ..constants import BLEND_ITEMS, CHANNEL_ITEMS, PATTERN_CELLS
+from ..core.image_alpha import ITEMS as IMAGE_ALPHA_ITEMS
 from ..core.layer_stack import replaying
 from .effect import OP_TextureEffect
 from ..core.layer_store import project_of as _project_of
@@ -90,6 +91,8 @@ def _changed(self, context, structural):
     pointer = self.as_pointer()
     if not any(prop.as_pointer() == pointer for prop in layer.channels):
         return
+    from ..core import image_alpha
+    image_alpha.placed(self, layer)
     previous_dirty = {output.channel: output.dirty for output in ts.outputs}
     layer.dirty = True
     ts.dirty = True
@@ -110,7 +113,15 @@ def _changed(self, context, structural):
 def image_changed(self, context):
     from ..graph.edits import detach_image_feed
     detach_image_feed(self)
-    self.image_name = self.image.name if self.image else ""
+    previous, self.image_name = self.image_name, self.image.name if self.image else ""
+    from ..core import image_alpha
+    image_alpha.assigned(self, previous)
+    changed(self, context)
+
+
+def image_alpha_changed(self, context):
+    from ..core import image_alpha
+    image_alpha.chosen(self)
     changed(self, context)
 
 
@@ -212,6 +223,9 @@ class OP_Channel(bpy.types.PropertyGroup):
     image_name: bpy.props.StringProperty()
     mesh_map: bpy.props.StringProperty(description="Destination mesh-map binding", update=changed)
     image: bpy.props.PointerProperty(name="Texture", type=bpy.types.Image, update=image_changed)
+    image_alpha: bpy.props.EnumProperty(name="Image Transparency", items=IMAGE_ALPHA_ITEMS, default="COVERAGE",
+        update=image_alpha_changed, description="What the see-through parts of the image do. On Base Color, "
+        "OPACITY also makes this layer's Opacity read the image's alpha")
     detail_image_name: bpy.props.StringProperty()
     detail_image: bpy.props.PointerProperty(
         name="Surface Detail", type=bpy.types.Image, update=detail_image_changed,

@@ -173,7 +173,9 @@ def collection(owner, name, desired):
 def apply(ts, desired):
     serial = ts.edit_serial
     before = canonical(snapshot(ts))
-    collection(ts, "layers", desired["layers"])
+    from ..core.image_alpha import exact
+    with exact():
+        collection(ts, "layers", desired["layers"])
     for name, value in desired["surface"].items():
         if name not in SURFACE:
             raise AuthoringError("Unsupported surface parameter")

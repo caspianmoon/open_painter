@@ -608,12 +608,12 @@ def _apply_feed(prop, node):
     """Copy an image node's image and mapping onto a fill channel."""
     from .mirror import syncing
     with syncing():
-        prop.image = node.image
         prop.projection = node.projection
         prop.scale = node.scale
         prop.rotation = node.rotation
         prop.offset = node.offset
         prop.triplanar_hardness = node.triplanar_hardness
+        prop.image = node.image   # last: what it does with transparency depends on where it lies
 
 
 def feed_key(layer_id, channel):

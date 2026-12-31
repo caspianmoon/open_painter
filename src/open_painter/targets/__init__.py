@@ -119,8 +119,15 @@ def resolution(target, ts, settings):
     return min(n, target.max_resolution)
 
 
-def manifest(target, ts, files):
-    """What an importer needs to know about the exported files."""
+def compression(target, label, alpha=False):
+    """The block format a map needs. BC1 has no smooth alpha: a color map that carries opacity takes BC7."""
+    found = target.compression.get(label, 'NONE')
+    return 'BC7' if alpha and found == 'BC1' else found
+
+
+def manifest(target, ts, files, alpha=()):
+    """What an importer needs to know about the exported files; ``alpha`` names the color maps
+    whose alpha is the surface's opacity."""
     return {
         'target': target.key, 'label': target.label, 'texture_set': ts.name,
         'udim_tile': getattr(ts, 'udim_tile', 0) or None,
@@ -130,6 +137,7 @@ def manifest(target, ts, files):
         'gloss': target.gloss, 'ambient_occlusion': target.ao_usage.lower(),
         'specular_f0': .04, 'view_transform': target.view_transform,
         'files': [{'path': path.name, 'map': label, 'color_space': target.color_spaces.get(label, 'Non-Color'),
-                   'compression': target.compression.get(label, 'NONE')} for label, path in files],
+                   'compression': compression(target, label, label in alpha),
+                   **({'alpha': 'opacity'} if label in alpha else {})} for label, path in files],
         'notes': target.notes,
     }

@@ -82,6 +82,8 @@ def save(ts, path: str | Path, root_id=None, module=None) -> Path:
         # together with the strokes saved below.
         values['paint_link'] = ''
         for channel in values.get('channels', []):
+            if channel.get('image_alpha') == 'COVERAGE':
+                del channel['image_alpha']   # the default: releases without the setting still read the file
             if channel.get('mesh_map'):
                 channel['image'] = None  # Rebind to the recipient mesh; never package its donor bake.
                 channel['image_name'] = ''
